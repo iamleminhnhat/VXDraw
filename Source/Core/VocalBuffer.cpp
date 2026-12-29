@@ -5,7 +5,7 @@
 void VocalBuffer::prepare (double sampleRate, double maxSeconds)
 {
     sampleRateHz = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const double safeSeconds = std::clamp (maxSeconds, 1.0, 120.0);
+    const double safeSeconds = std::clamp (maxSeconds, 5.0, 1800.0);
     capacitySamples = std::max (1, static_cast<int> (sampleRateHz * safeSeconds));
 
     samplesL.assign (static_cast<size_t> (capacitySamples), 0.0f);
@@ -13,16 +13,16 @@ void VocalBuffer::prepare (double sampleRate, double maxSeconds)
 
     recording.store (false, std::memory_order_release);
     recordedCount.store (0, std::memory_order_release);
+    wasPlaying = false;
+
     peaksA.fill (0.0f);
     peaksB.fill (0.0f);
     activePeakBuffer.store (0, std::memory_order_release);
-    lastComputedCount = 0;
 }
 
 void VocalBuffer::startRecording()
 {
     recordedCount.store (0, std::memory_order_release);
-    lastComputedCount = 0;
     peaksA.fill (0.0f);
     peaksB.fill (0.0f);
     activePeakBuffer.store (0, std::memory_order_release);
@@ -31,7 +31,9 @@ void VocalBuffer::startRecording()
 
 void VocalBuffer::stopRecording()
 {
-    recording.store (false, std::memory_order_release);
+    if (! recording.exchange (false, std::memory_order_acq_rel))
+        return;
+
     recomputePeaksLocked();
 }
 
@@ -39,10 +41,28 @@ void VocalBuffer::clear()
 {
     recording.store (false, std::memory_order_release);
     recordedCount.store (0, std::memory_order_release);
-    lastComputedCount = 0;
     peaksA.fill (0.0f);
     peaksB.fill (0.0f);
     activePeakBuffer.store (0, std::memory_order_release);
+}
+
+void VocalBuffer::notifyTransportState (bool isPlaying, bool stopOnTransportStop)
+{
+    stopWhenTransportStops = stopOnTransportStop;
+
+    if (wasPlaying && ! isPlaying && stopWhenTransportStops && isRecording())
+        stopRecording();
+
+    wasPlaying = isPlaying;
+}
+
+float VocalBuffer::getFillRatio() const
+{
+    if (capacitySamples <= 0)
+        return 0.0f;
+
+    return static_cast<float> (recordedCount.load (std::memory_order_acquire))
+         / static_cast<float> (capacitySamples);
 }
 
 void VocalBuffer::pushSample (float left, float right)
@@ -53,17 +73,17 @@ void VocalBuffer::pushSample (float left, float right)
     const int idx = recordedCount.load (std::memory_order_acquire);
     if (idx >= capacitySamples)
     {
-        recording.store (false, std::memory_order_release);
+        stopRecording();
         return;
     }
 
     samplesL[static_cast<size_t> (idx)] = left;
     samplesR[static_cast<size_t> (idx)] = right;
+
     const int nextCount = idx + 1;
     recordedCount.store (nextCount, std::memory_order_release);
 
-    // Cap nhat peak snapshot moi 2048 sample de giam tai cho audio thread
-    if ((nextCount % 2048) == 0 || nextCount == capacitySamples)
+    if ((nextCount % 4096) == 0 || nextCount == capacitySamples)
         recomputePeaksLocked();
 }
 
@@ -86,7 +106,6 @@ void VocalBuffer::recomputePeaksLocked()
 
     activePeakBuffer.store ((activePeakBuffer.load (std::memory_order_acquire) == 0) ? 1 : 0,
                             std::memory_order_release);
-    lastComputedCount = count;
     peakVersion.fetch_add (1, std::memory_order_release);
 }
 

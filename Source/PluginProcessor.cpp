@@ -44,10 +44,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         buffer.clear (i, 0, numSamples);
 
     double beatPos = static_cast<double> (currentPlayheadBeat.load (std::memory_order_acquire));
+    bool isPlaying = false;
+
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
         {
+            isPlaying = pos->getIsPlaying();
             if (pos->getBpm().hasValue())
                 currentBpm = std::max (1.0, *pos->getBpm());
             if (pos->getPpqPosition().hasValue())
@@ -55,11 +58,15 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+    // Neu DAW dang phat roi dung (hoac het clip) khi dang REC -> tu dong chot VocalBuffer
+    vocalBuffer.notifyTransportState (isPlaying, true);
+
     const double beatsPerSample = (currentBpm / 60.0) / currentSampleRate;
     auto* left  = buffer.getWritePointer (0);
     auto* right = numChannels > 1 ? buffer.getWritePointer (1) : left;
 
     const bool bypassed = isPluginBypassed.load (std::memory_order_acquire);
+    const bool unlocked = vocalBuffer.canUseEffects();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -73,18 +80,21 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         const float peak = std::max (std::abs (dryL), std::abs (dryR));
         waveformPeaks[static_cast<size_t> (wfIdx)] = std::max (peak, waveformPeaks[static_cast<size_t> (wfIdx)] * 0.992f);
 
-        stutterEffect.pushSample (dryL, dryR);
-        reverseEffect.pushSample (dryL, dryR);
-
-        const EffectType fx = bypassed ? EffectType::None : regionStore.getEffectAt (curBeat);
+        const EffectType fx = (bypassed || ! unlocked) ? EffectType::None : regionStore.getEffectAt (curBeat);
 
         float outL = dryL;
         float outR = dryR;
 
-        phoneEffect.processSample   (outL, outR, fx == EffectType::Phone);
-        stutterEffect.processSample (outL, outR, fx == EffectType::Stutter, currentBpm);
-        reverseEffect.processSample (outL, outR, fx == EffectType::Reverse);
-        throwEffect.processSample   (dryL, dryR, outL, outR, fx == EffectType::Throw, currentBpm);
+        if (unlocked)
+        {
+            stutterEffect.pushSample (dryL, dryR);
+            reverseEffect.pushSample (dryL, dryR);
+
+            phoneEffect.processSample   (outL, outR, fx == EffectType::Phone);
+            stutterEffect.processSample (outL, outR, fx == EffectType::Stutter, currentBpm);
+            reverseEffect.processSample (outL, outR, fx == EffectType::Reverse);
+            throwEffect.processSample   (dryL, dryR, outL, outR, fx == EffectType::Throw, currentBpm);
+        }
 
         left[i] = outL;
         if (numChannels > 1) right[i] = outR;
