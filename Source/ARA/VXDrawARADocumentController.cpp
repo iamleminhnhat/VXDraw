@@ -6,7 +6,7 @@
 #include <vector>
 
 void VXDrawARADocumentController::bindProcessor (VXDrawAudioProcessor* processor,
-                                                 juce::ARA::PlugIn::AudioSource* source,
+                                                 juce::ARAAudioSource* source,
                                                  const juce::String& clipName)
 {
     boundProcessor = processor;
@@ -18,14 +18,15 @@ void VXDrawARADocumentController::bindProcessor (VXDrawAudioProcessor* processor
 }
 
 void VXDrawARADocumentController::didUpdateAudioSourceContent (ARA::PlugIn::AudioSource* audioSource,
-                                                              ARA::ContentTimeRange const* /*range*/,
+                                                              ARA::ContentTimeRange const* range,
                                                               bool notifyListeners)
 {
-    if (audioSource != nullptr && boundProcessor != nullptr)
-        extractAndPushAudio (audioSource, boundProcessor, activeClipName);
+    auto* juceSource = dynamic_cast<juce::ARAAudioSource*> (audioSource);
 
-    if (notifyListeners)
-        DocumentController::didUpdateAudioSourceContent (audioSource, nullptr, true);
+    if (juceSource != nullptr && boundProcessor != nullptr)
+        extractAndPushAudio (juceSource, boundProcessor, activeClipName);
+
+    juce::ARADocumentControllerSpecialisation::didUpdateAudioSourceContent (audioSource, range, notifyListeners);
 }
 
 bool VXDrawARADocumentController::doRestoreObjectsFromStream (ARA::PlugIn::InputStream& /*input*/,
@@ -34,7 +35,7 @@ bool VXDrawARADocumentController::doRestoreObjectsFromStream (ARA::PlugIn::Input
     return true;
 }
 
-void VXDrawARADocumentController::extractAndPushAudio (ARA::PlugIn::AudioSource* audioSource,
+void VXDrawARADocumentController::extractAndPushAudio (juce::ARAAudioSource* audioSource,
                                                        VXDrawAudioProcessor* processor,
                                                        const juce::String& clipName)
 {
@@ -58,7 +59,7 @@ void VXDrawARADocumentController::extractAndPushAudio (ARA::PlugIn::AudioSource*
     outL.reserve (reserveHint);
     outR.reserve (reserveHint);
 
-    juce::ARA::PlugIn::HostAudioReader reader (audioSource);
+    juce::ARAHostAudioReader reader (audioSource);
     juce::AudioBuffer<float> chunkBuffer (static_cast<int> (numChannels), static_cast<int> (kChunk));
 
     for (ARA::ARASampleCount pos = 0; pos < sampleCount; pos += kChunk)

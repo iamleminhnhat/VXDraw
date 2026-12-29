@@ -5,10 +5,10 @@
 
 class VXDrawAudioProcessor;
 
-class VXDrawAudioSourceProxy : public juce::ARA::PlugIn::AudioSource
+class VXDrawAudioSourceProxy : public juce::ARAAudioSource
 {
 public:
-    using AudioSource::AudioSource;
+    using juce::ARAAudioSource::ARAAudioSource;
 
     void setOwnerProcessor (VXDrawAudioProcessor* proc) noexcept { ownerProcessor = proc; }
     VXDrawAudioProcessor* getOwnerProcessor() const noexcept { return ownerProcessor; }
@@ -17,13 +17,13 @@ private:
     VXDrawAudioProcessor* ownerProcessor = nullptr;
 };
 
-class VXDrawARADocumentController : public juce::ARA::PlugIn::DocumentController
+class VXDrawARADocumentController : public juce::ARADocumentControllerSpecialisation
 {
 public:
-    using DocumentController::DocumentController;
+    using juce::ARADocumentControllerSpecialisation::ARADocumentControllerSpecialisation;
 
     void bindProcessor (VXDrawAudioProcessor* processor,
-                        juce::ARA::PlugIn::AudioSource* source,
+                        juce::ARAAudioSource* source,
                         const juce::String& clipName);
 
     void didUpdateAudioSourceContent (ARA::PlugIn::AudioSource* audioSource,
@@ -35,12 +35,12 @@ protected:
                                      const ARA::PlugIn::RestoreObjectsFilter* filter) noexcept override;
 
 private:
-    void extractAndPushAudio (ARA::PlugIn::AudioSource* audioSource,
+    void extractAndPushAudio (juce::ARAAudioSource* audioSource,
                               VXDrawAudioProcessor* processor,
                               const juce::String& clipName);
 
     VXDrawAudioProcessor* boundProcessor = nullptr;
-    ARA::PlugIn::AudioSource* activeSource = nullptr;
+    juce::ARAAudioSource* activeSource = nullptr;
     juce::String activeClipName;
 };
 #endif
