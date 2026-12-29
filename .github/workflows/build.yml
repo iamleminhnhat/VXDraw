@@ -31,7 +31,7 @@ jobs:
             vxdraw-juce-win-ara-v3-
 
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
+        run: cmake -B build -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
 
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel

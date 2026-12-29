@@ -20,6 +20,9 @@ else()
   set(VXDRAW_BUILD_ARA OFF)
 endif()
 
+message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR}")
+message(STATUS "VXDRAW_BUILD_ARA=${VXDRAW_BUILD_ARA}")
+
 juce_add_plugin(VXDraw
     COMPANY_NAME "MinhNhatAudio"
     IS_SYNTH FALSE
@@ -32,7 +35,6 @@ juce_add_plugin(VXDraw
     PLUGIN_CODE Vxdr
     FORMATS VST3 AU
     PRODUCT_NAME "VXDraw"
-    IS_ARA_EFFECT ${VXDRAW_BUILD_ARA}
 )
 
 target_sources(VXDraw PRIVATE
@@ -64,6 +66,12 @@ target_compile_definitions(VXDraw PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0
     JucePlugin_Enable_ARA=$<BOOL:${VXDRAW_BUILD_ARA}>
 )
+
+if(VXDRAW_BUILD_ARA)
+    target_compile_definitions(VXDraw PUBLIC
+        JUCE_ARA=1
+    )
+endif()
 
 target_link_libraries(VXDraw
     PRIVATE
