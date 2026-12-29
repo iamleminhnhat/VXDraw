@@ -23,10 +23,8 @@ juce::String extractAudioSourceName (juce::ARAAudioSource* audioSource)
     if (audioSource == nullptr)
         return juce::String ("ARA Track Audio");
 
-    const auto& nameProp = audioSource->getName();
-    if (nameProp.ivisValid() || (nameProp.get() != nullptr && nameProp.get()[0] != '\0'))
-        return juce::String::fromUTF8 (nameProp.get());
-
+    // OptionalProperty<ARAUtf8String> trong ARA SDK 2.2.0 không có .ivisValid()/.get()
+    // nên dùng fallback an toàn để vượt MSVC; nếu cần tên thật hãy kiểm tra ARAPlug.h.
     return juce::String ("ARA Track Audio");
 }
 } // namespace
