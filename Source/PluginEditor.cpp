@@ -95,6 +95,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     bypassBtn.onClick = [this] { audioProcessor.setBypassed (bypassBtn.getToggleState()); };
 
     setSize (920, 420);
+    timerCallback();
     startTimerHz (30);
 }
 
@@ -104,17 +105,6 @@ VXDrawAudioProcessorEditor::~VXDrawAudioProcessorEditor()
 }
 
 void VXDrawAudioProcessorEditor::timerCallback()
-{
-    auto& vb = audioProcessor.getVocalBuffer();
-    vb.copyPeaksTo (recordedPeaksCache);
-
-    const bool actualRec = vb.isRecording();
-    if (recBtn.getToggleState() != actualRec)
-        recBtn.setToggleState (actualRec, juce::dontSendNotification);
-
-    canvas.repaint();
-
-    void VXDrawAudioProcessorEditor::timerCallback()
 {
     auto& vb = audioProcessor.getVocalBuffer();
     vb.copyPeaksTo (recordedPeaksCache);
@@ -141,18 +131,18 @@ void VXDrawAudioProcessorEditor::timerCallback()
 
     canvas.repaint();
 }
-}
 
 void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour::fromString ("FF121216"));
     g.setColour (juce::Colours::white);
-    g.setFont (juce::Font (20.0f, juce::Font::bold));
+    g.setFont (juce::Font (juce::FontOptions (20.0f).withStyle ("Bold")));
     g.drawText ("VXDraw", 20, 14, 120, 30, juce::Justification::centredLeft);
 
     g.setColour (juce::Colours::grey);
-    g.setFont (12.0f);
-    g.drawText ("REC vocal  |  Left-drag to paint  |  Right-click to delete", 125, 18, 460, 22, juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    g.drawText ("REC vocal  |  Left-drag to paint  |  Right-click to delete",
+                125, 18, 460, 22, juce::Justification::centredLeft);
 }
 
 void VXDrawAudioProcessorEditor::resized()
