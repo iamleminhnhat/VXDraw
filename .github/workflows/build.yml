@@ -20,6 +20,13 @@ jobs:
           repository: Celemony/ARA_SDK
           path: third_party/ARA_SDK
 
+      - name: Verify ARA SDK layout
+        shell: pwsh
+        run: |
+          $sdk = "${{ github.workspace }}/third_party/ARA_SDK"
+          Get-ChildItem $sdk -Depth 2 | Select-Object -ExpandProperty FullName
+          Test-Path "$sdk/ARA_API/ARAAudioFileChunks.h"
+
       - name: Cache JUCE FetchContent & Build
         uses: actions/cache@v4
         with:

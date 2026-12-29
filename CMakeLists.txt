@@ -13,14 +13,18 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to Celemony ARA SDK")
-if(VXDRAW_ARA_SDK_DIR AND EXISTS "${VXDRAW_ARA_SDK_DIR}/ARA_API/ARAAudioFileChunks.h")
-  juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR}")
-  set(VXDRAW_BUILD_ARA ON)
+file(TO_CMAKE_PATH "${VXDRAW_ARA_SDK_DIR}" VXDRAW_ARA_SDK_DIR_NORM)
+set(VXDRAW_ARA_HEADER "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API/ARAAudioFileChunks.h")
+
+if(VXDRAW_ARA_SDK_DIR_NORM AND EXISTS "${VXDRAW_ARA_HEADER}")
+    juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR_NORM}")
+    set(VXDRAW_BUILD_ARA ON)
 else()
-  set(VXDRAW_BUILD_ARA OFF)
+    set(VXDRAW_BUILD_ARA OFF)
+    message(WARNING "VXDraw ARA header not found: ${VXDRAW_ARA_HEADER}")
 endif()
 
-message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR}")
+message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR_NORM}")
 message(STATUS "VXDRAW_BUILD_ARA=${VXDRAW_BUILD_ARA}")
 
 juce_add_plugin(VXDraw
