@@ -8,7 +8,6 @@ on:
   workflow_dispatch:
 
 env:
-  SCCACHE_DIR: ${{ runner.temp }}/sccache
   CMAKE_BUILD_PARALLEL_LEVEL: "4"
   JUCE_VERSION_TAG: "8.0.4"
 
@@ -16,6 +15,8 @@ jobs:
   build-windows:
     name: Build VXDraw on windows-latest
     runs-on: windows-latest
+    env:
+      SCCACHE_DIR: ${{ runner.temp }}/sccache
 
     steps:
       - name: Checkout repository
