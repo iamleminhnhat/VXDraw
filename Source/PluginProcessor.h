@@ -69,6 +69,7 @@ public:
 
 private:
     void syncAraBindingOnPrepare();
+    static void sanitizeBuffer (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept;
 
     RegionStore regionStore;
     VocalBuffer vocalBuffer;

@@ -35,9 +35,6 @@ void VXDrawAudioProcessor::syncAraBindingOnPrepare()
     if (! isBoundToARA())
         return;
 
-    // Nếu DocumentController / PlaybackRenderer đã có sẵn audio source,
-    // bindProcessor(...) ở Bước 2 sẽ đẩy qua pushAraAudioBuffer(...).
-    // Đặt cờ dirty để UI kiểm tra lại khi mở editor nếu đã có buffer chờ.
     std::lock_guard<std::mutex> lock (pendingAraMutex);
     if (hasPendingAraAudio)
         araAudioDirty.store (true, std::memory_order_release);
@@ -117,14 +114,41 @@ bool VXDrawAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
     return layouts.getMainOutputChannelSet() == layouts.getMainInputChannelSet();
 }
 
+void VXDrawAudioProcessor::sanitizeBuffer (juce::AudioBuffer<float>& buffer,
+                                           int numChannels,
+                                           int numSamples) noexcept
+{
+    const int channelsToCheck = std::min (numChannels, buffer.getNumChannels());
+
+    for (int ch = 0; ch < channelsToCheck; ++ch)
+    {
+        auto* data = buffer.getWritePointer (ch);
+        if (data == nullptr)
+            continue;
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float s = data[i];
+            if (! std::isfinite (s))
+                data[i] = 0.0f;
+        }
+    }
+}
+
 void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
 
-    const int numSamples  = buffer.getNumSamples();
-    const int numChannels = getTotalNumOutputChannels();
+    const int numSamples = buffer.getNumSamples();
+    const int totalOut   = getTotalNumOutputChannels();
+    const int totalIn    = getTotalNumInputChannels();
+    const int numChannels = std::min (totalOut, buffer.getNumChannels());
+    const int numInputCh  = std::min (totalIn, buffer.getNumChannels());
 
-    for (auto i = getTotalNumInputChannels(); i < numChannels; ++i)
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
+
+    for (int i = numInputCh; i < numChannels; ++i)
         buffer.clear (i, 0, numSamples);
 
     const float loopBeats = getActiveLoopBeats();
@@ -146,10 +170,14 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    const double beatsPerSample = (bpm / 60.0) / currentSampleRate;
+    const double sr = currentSampleRate > 0.0 ? currentSampleRate : 44100.0;
+    const double beatsPerSample = (bpm / 60.0) / sr;
 
     auto* left  = buffer.getWritePointer (0);
     auto* right = numChannels > 1 ? buffer.getWritePointer (1) : left;
+
+    if (left == nullptr)
+        return;
 
     const bool bypassed = isPluginBypassed.load (std::memory_order_acquire);
     const bool unlocked = vocalBuffer.canUseEffects();
@@ -182,6 +210,8 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (numChannels > 1)
             right[i] = outR;
     }
+
+    sanitizeBuffer (buffer, numChannels, numSamples);
 
     const float nextBeat = static_cast<float> (
         std::fmod (beatPos + numSamples * beatsPerSample, static_cast<double> (loopBeats)));

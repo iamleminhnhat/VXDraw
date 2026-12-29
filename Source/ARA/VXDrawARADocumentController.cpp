@@ -17,6 +17,25 @@ void VXDrawARADocumentController::bindProcessor (VXDrawAudioProcessor* processor
         extractAndPushAudio (activeSource, boundProcessor, activeClipName);
 }
 
+void VXDrawARADocumentController::didAddAudioSourceToDocument (juce::ARAAudioSource* audioSource)
+{
+    juce::ARADocumentControllerSpecialisation::didAddAudioSourceToDocument (audioSource);
+
+    activeSource = audioSource;
+    if (activeSource != nullptr)
+    {
+        const auto* docExt = activeSource->getDocumentController();
+        juce::ignoreUnused (docExt);
+
+        const juce::String name = activeSource->getName().isNotEmpty()
+                                    ? activeSource->getName()
+                                    : juce::String ("ARA Track Audio");
+
+        if (boundProcessor != nullptr)
+            extractAndPushAudio (activeSource, boundProcessor, name);
+    }
+}
+
 bool VXDrawARADocumentController::doRestoreObjectsFromStream (juce::ARAInputStream& input,
                                                               const juce::ARARestoreObjectsFilter* filter)
 {
@@ -40,14 +59,35 @@ void VXDrawARADocumentController::extractAndPushAudio (juce::ARAAudioSource* aud
 
     const auto sampleCount = audioSource->getSampleCount();
     const auto sampleRate  = audioSource->getSampleRate();
-    const auto numChannels = std::max<ARA::ARAChannelCount> (1, audioSource->getChannelCount());
+    const int numChannels  = std::max (1, static_cast<int> (audioSource->getChannelCount()));
 
     if (sampleCount <= 0 || sampleRate <= 0.0)
         return;
 
-    // Tạm bỏ qua đọc chunk host qua ARAHostAudioReader để vượt CI nhanh;
-    // giữ buffer rỗng an toàn (hoặc nối lại sau khi đối chiếu juce_ARAAudioSource.h).
-    juce::ignoreUnused (clipName, numChannels);
+    // Giới hạn độ dài đọc an toàn (tối đa 10 phút) để tránh treo UI/RAM khi host cấp clip lớn
+    const int64_t maxSamples = static_cast<int64_t> (sampleRate * 600.0);
+    const int numToRead = static_cast<int> (std::min<int64_t> (sampleCount, maxSamples));
+
+    juce::ARAHostAudioReader reader (audioSource);
+    juce::AudioBuffer<float> readBuffer (std::max (2, numChannels), numToRead);
+    readBuffer.clear();
+
+    // Tùy phiên bản JUCE ARA wrapper, đối chiếu chữ ký readAudioSamples trong juce_ARAHosting.h
+    // nếu CI báo lỗi overload.
+    std::vector<float*> channelPtrs (static_cast<size_t> (numChannels), nullptr);
+    for (int ch = 0; ch < numChannels; ++ch)
+        channelPtrs[static_cast<size_t> (ch)] = readBuffer.getWritePointer (ch);
+
+    const bool ok = reader.readAudioSamples (0, numToRead,
+                                             numChannels, channelPtrs.data(),
+                                             0, numToRead);
+    if (! ok)
+        return;
+
+    const float* left  = readBuffer.getReadPointer (0);
+    const float* right = (numChannels > 1) ? readBuffer.getReadPointer (1) : left;
+
+    processor->pushAraAudioBuffer (left, right, numToRead, sampleRate, clipName);
 }
 
 const ARA::ARAFactory* JUCE_CALLTYPE createARAFactory()
