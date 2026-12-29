@@ -7,6 +7,7 @@
 #include "DSP/ReverseEffect.h"
 #include "DSP/ThrowEffect.h"
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -14,6 +15,24 @@
     #define VXDRAW_HAS_ARA 1
 #else
     #define VXDRAW_HAS_ARA 0
+#endif
+
+class VXDrawAudioProcessor;
+
+#if VXDRAW_HAS_ARA
+class VXDrawARAPlaybackRenderer final : public juce::ARAPlaybackRenderer
+{
+public:
+    explicit VXDrawARAPlaybackRenderer (juce::ARAPlaybackRendererHostProxy* hostProxy,
+                                          VXDrawAudioProcessor& ownerProcessor) noexcept;
+
+    bool processBlock (juce::AudioBuffer<float>& buffer,
+                       juce::AudioProcessor::Realtime realtime,
+                       const juce::AudioPlayHead::PositionInfo& positionInfo) noexcept override;
+
+private:
+    VXDrawAudioProcessor& processor;
+};
 #endif
 
 class VXDrawAudioProcessor : public juce::AudioProcessor
@@ -68,7 +87,10 @@ public:
     bool consumeAraAudioDirty() { return araAudioDirty.exchange (false, std::memory_order_acq_rel); }
 
 private:
+    friend class VXDrawARAPlaybackRenderer;
+
     void syncAraBindingOnPrepare();
+    bool renderAraSourceBlock (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples);
     static void sanitizeBuffer (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept;
 
     RegionStore regionStore;

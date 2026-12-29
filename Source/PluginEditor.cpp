@@ -240,7 +240,6 @@ void VXDrawAudioProcessorEditor::scrollBarMoved (juce::ScrollBar* scrollBarThatH
 
 void VXDrawAudioProcessorEditor::updateLockState()
 {
-    // Giữ các nút FX realtime luôn bật để hoạt động kiểu Auto-Tune ngay cả khi chưa có vocal buffer
     for (auto* b : { &phoneBtn, &stutterBtn, &reverseBtn, &throwBtn, &bypassBtn })
     {
         b->setEnabled (true);
@@ -260,7 +259,10 @@ void VXDrawAudioProcessorEditor::updateLockState()
 void VXDrawAudioProcessorEditor::timerCallback()
 {
     if (audioProcessor.consumeAraAudioDirty() && audioProcessor.tryLoadFromAraTrack())
+    {
         applyLoadedVocalViewport();
+        repaint();
+    }
 
     canvas.repaint();
 }
@@ -281,11 +283,11 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (audioProcessor.isAraActive())
     {
-        info = "ARA active: realtime FX ready (attach plugin to item/take in REAPER to auto-load)";
+        info = "ARA active: waiting for REAPER item/take audio (use VXDraw FX for Track FX)";
     }
     else
     {
-        info = "Realtime FX ready (load/drop vocal for waveform editing)";
+        info = "FX mode: realtime pass-through ready (load/drop vocal for waveform editing)";
     }
 
     g.setColour (juce::Colours::grey);

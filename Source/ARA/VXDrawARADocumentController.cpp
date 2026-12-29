@@ -22,7 +22,13 @@ namespace
 {
 juce::String extractAudioSourceName (juce::ARAAudioSource* audioSource)
 {
-    juce::ignoreUnused (audioSource);
+    if (audioSource == nullptr)
+        return juce::String ("ARA Track Audio");
+
+    if (const auto* name = audioSource->getName())
+        if (name[0] != '\0')
+            return juce::String::fromUTF8 (name);
+
     return juce::String ("ARA Track Audio");
 }
 } // namespace
@@ -59,6 +65,33 @@ void VXDrawARADocumentController::clearBoundSource (const juce::ARAAudioSource* 
     auto* current = activeSource.load (std::memory_order_acquire);
     if (sourceToClear == nullptr || current == sourceToClear)
         activeSource.store (nullptr, std::memory_order_release);
+}
+
+void VXDrawARADocumentController::didAddAudioSourceToDocument (juce::ARAAudioSource* audioSource)
+{
+    juce::ARADocumentControllerSpecialisation::didAddAudioSourceToDocument (audioSource);
+    notifyAudioSourceAdded (audioSource);
+}
+
+void VXDrawARADocumentController::didAddPlaybackRegionToAudioModification (juce::ARAPlaybackRegion* playbackRegion)
+{
+    juce::ARADocumentControllerSpecialisation::didAddPlaybackRegionToAudioModification (playbackRegion);
+
+    if (playbackRegion == nullptr)
+        return;
+
+    if (auto* mod = playbackRegion->getAudioModification())
+        if (auto* src = mod->getAudioSource())
+            notifyAudioSourceAdded (src);
+}
+
+juce::ARAPlaybackRenderer* VXDrawARADocumentController::doCreatePlaybackRenderer() noexcept
+{
+    auto* proc = boundProcessor.load (std::memory_order_acquire);
+    if (proc == nullptr)
+        return nullptr;
+
+    return new VXDrawARAPlaybackRenderer (getPlaybackRendererHostProxy(), *proc);
 }
 
 bool VXDrawARADocumentController::doRestoreObjectsFromStream (juce::ARAInputStream& input,

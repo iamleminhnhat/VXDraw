@@ -19,10 +19,16 @@ public:
     void notifyAudioSourceAdded (juce::ARAAudioSource* audioSource);
     void clearBoundSource (const juce::ARAAudioSource* sourceToClear = nullptr);
 
+    void didAddAudioSourceToDocument (juce::ARAAudioSource* audioSource) override;
+    void didAddPlaybackRegionToAudioModification (juce::ARAPlaybackRegion* playbackRegion) override;
+
     bool doRestoreObjectsFromStream (juce::ARAInputStream& input,
                                      const juce::ARARestoreObjectsFilter* filter) override;
     bool doStoreObjectsToStream (juce::ARAOutputStream& output,
                                    const juce::ARAStoreObjectsFilter* filter) override;
+
+protected:
+    juce::ARAPlaybackRenderer* doCreatePlaybackRenderer() noexcept override;
 
 private:
     void extractAndPushAudio (juce::ARAAudioSource* audioSource,
