@@ -1,3 +1,4 @@
+// VXDrawARADocumentController.cpp
 #include "VXDrawARADocumentController.h"
 
 #if defined (JucePlugin_Enable_ARA) && JucePlugin_Enable_ARA
@@ -14,17 +15,14 @@
 #endif
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 namespace
 {
 juce::String extractAudioSourceName (juce::ARAAudioSource* audioSource)
 {
-    if (audioSource == nullptr)
-        return juce::String ("ARA Track Audio");
-
-    // OptionalProperty<ARAUtf8String> trong ARA SDK 2.2.0 không có .ivisValid()/.get()
-    // nên dùng fallback an toàn để vượt MSVC; nếu cần tên thật hãy kiểm tra ARAPlug.h.
+    juce::ignoreUnused (audioSource);
     return juce::String ("ARA Track Audio");
 }
 } // namespace
@@ -33,24 +31,34 @@ void VXDrawARADocumentController::bindProcessor (VXDrawAudioProcessor* processor
                                                  juce::ARAAudioSource* source,
                                                  const juce::String& clipName)
 {
-    boundProcessor = processor;
-    activeSource   = source;
+    boundProcessor.store (processor, std::memory_order_release);
+    activeSource.store (source, std::memory_order_release);
     activeClipName = clipName.isNotEmpty() ? clipName : juce::String ("ARA Track Audio");
 
-    if (boundProcessor != nullptr && activeSource != nullptr)
-        extractAndPushAudio (activeSource, boundProcessor, activeClipName);
+    auto* proc = boundProcessor.load (std::memory_order_acquire);
+    auto* src  = activeSource.load (std::memory_order_acquire);
+
+    if (proc != nullptr && src != nullptr)
+        extractAndPushAudio (src, proc, activeClipName);
 }
 
 void VXDrawARADocumentController::notifyAudioSourceAdded (juce::ARAAudioSource* audioSource)
 {
-    activeSource = audioSource;
-    if (activeSource == nullptr)
+    activeSource.store (audioSource, std::memory_order_release);
+    if (audioSource == nullptr)
         return;
 
-    activeClipName = extractAudioSourceName (activeSource);
+    activeClipName = extractAudioSourceName (audioSource);
 
-    if (boundProcessor != nullptr)
-        extractAndPushAudio (activeSource, boundProcessor, activeClipName);
+    if (auto* proc = boundProcessor.load (std::memory_order_acquire))
+        extractAndPushAudio (audioSource, proc, activeClipName);
+}
+
+void VXDrawARADocumentController::clearBoundSource (const juce::ARAAudioSource* sourceToClear)
+{
+    auto* current = activeSource.load (std::memory_order_acquire);
+    if (sourceToClear == nullptr || current == sourceToClear)
+        activeSource.store (nullptr, std::memory_order_release);
 }
 
 bool VXDrawARADocumentController::doRestoreObjectsFromStream (juce::ARAInputStream& input,
@@ -76,17 +84,28 @@ void VXDrawARADocumentController::extractAndPushAudio (juce::ARAAudioSource* aud
 
     const auto sampleCount = audioSource->getSampleCount();
     const auto sampleRate  = audioSource->getSampleRate();
-    const int numChannels  = std::max (1, static_cast<int> (audioSource->getChannelCount()));
+    const int numChannels  = std::clamp (static_cast<int> (audioSource->getChannelCount()), 1, 8);
 
     if (sampleCount <= 0 || sampleRate <= 0.0)
         return;
 
 #if VXDRAW_HAS_ARA_AUDIO_READER
-    const int64_t maxSamples = static_cast<int64_t> (sampleRate * 600.0);
-    const int numToRead = static_cast<int> (std::min<int64_t> (sampleCount, maxSamples));
+    auto* hostAudioSource = audioSource->getAudioSource();
+    if (hostAudioSource == nullptr)
+        return;
 
-    ARA::PlugIn::HostAudioReader reader (audioSource->getAudioSource());
-    juce::AudioBuffer<float> readBuffer (std::max (2, numChannels), numToRead);
+    const int64_t maxSamples = static_cast<int64_t> (sampleRate * 600.0);
+    const int64_t clampedCount = std::min<int64_t> (
+        { sampleCount, maxSamples, static_cast<int64_t> (std::numeric_limits<int>::max()) });
+
+    if (clampedCount <= 0)
+        return;
+
+    const int numToRead = static_cast<int> (clampedCount);
+    const int bufferChannels = std::max (2, numChannels);
+
+    ARA::PlugIn::HostAudioReader reader (hostAudioSource);
+    juce::AudioBuffer<float> readBuffer (bufferChannels, numToRead);
     readBuffer.clear();
 
     std::vector<float*> channelPtrs (static_cast<size_t> (numChannels), nullptr);

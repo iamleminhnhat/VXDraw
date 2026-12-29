@@ -4,102 +4,86 @@ project(VXDraw VERSION 1.0.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(VXDRAW_ENABLE_ARA "Enable ARA support when SDK is available" ON)
+# Trỏ tới JUCE 8 và ARA SDK (nếu đã cấu hình sẵn ở project gốc)
+# find_package(JUCE CONFIG REQUIRED)
+# juce_set_ara_sdk_path("${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/ARA_SDK")
 
-include(FetchContent)
-FetchContent_Declare(
-    JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+set(VXDRAW_CORE_SOURCES
+    Source/Core/RegionStore.cpp
+    Source/Core/VocalBuffer.cpp
+    Source/DSP/PhoneEffect.cpp
+    Source/DSP/StutterEffect.cpp
+    Source/DSP/ReverseEffect.cpp
+    Source/DSP/ThrowEffect.cpp
+    Source/PluginEditor.cpp
 )
-FetchContent_MakeAvailable(JUCE)
 
-set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to Celemony ARA SDK")
-file(TO_CMAKE_PATH "${VXDRAW_ARA_SDK_DIR}" VXDRAW_ARA_SDK_DIR_NORM)
+add_library(VXDrawCore OBJECT ${VXDRAW_CORE_SOURCES})
+target_include_directories(VXDrawCore PUBLIC Source)
+target_link_libraries(VXDrawCore PRIVATE
+    juce::juce_audio_utils
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags
+)
 
-if(VXDRAW_ENABLE_ARA
-   AND VXDRAW_ARA_SDK_DIR_NORM
-   AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API"
-   AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_Library")
-    juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR_NORM}")
-    set(VXDRAW_BUILD_ARA ON)
-else()
-    set(VXDRAW_BUILD_ARA OFF)
-    if(VXDRAW_ENABLE_ARA)
-        message(WARNING "VXDraw ARA SDK folders not found under: ${VXDRAW_ARA_SDK_DIR_NORM}")
-    endif()
-endif()
+function(vxdraw_configure_common target_name)
+    target_sources(${target_name} PRIVATE
+        Source/PluginProcessor.cpp
+        $<TARGET_OBJECTS:VXDrawCore>
+    )
+    target_include_directories(${target_name} PRIVATE Source)
+    juce_generate_juce_header(${target_name})
+    target_link_libraries(${target_name} PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags
+    )
+endfunction()
 
-message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR_NORM}")
-message(STATUS "VXDRAW_BUILD_ARA=${VXDRAW_BUILD_ARA}")
-
-juce_add_plugin(VXDraw
+# 1. Bản FX (non-ARA): dùng cho REAPER Track FX / bypass / pass-through
+juce_add_plugin(VXDrawFX
     COMPANY_NAME "MinhNhatAudio"
-    IS_ARA_EFFECT TRUE
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
+    IS_ARA_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    COPY_PLUGIN_AFTER_BUILD FALSE
-    PLUGIN_MANUFACTURER_CODE Mnat
-    PLUGIN_CODE Vxdr
-    FORMATS VST3 AU
-    PRODUCT_NAME "VXDraw"
+    COPY_PLUGIN_AFTER_BUILD TRUE
+    PLUGIN_MANUFACTURER_CODE MnhA
+    PLUGIN_CODE Vxfx
+    FORMATS VST3
+    PRODUCT_NAME "VXDraw FX"
+)
+vxdraw_configure_common(VXDrawFX)
+target_compile_definitions(VXDrawFX PRIVATE JucePlugin_Enable_ARA=0)
+
+# 2. Bản ARA: dùng cho REAPER Item/Take ARA hoặc FL Studio
+juce_add_plugin(VXDrawARA
+    COMPANY_NAME "MinhNhatAudio"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    IS_ARA_EFFECT TRUE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD TRUE
+    PLUGIN_MANUFACTURER_CODE MnhA
+    PLUGIN_CODE Vxar
+    FORMATS VST3
+    PRODUCT_NAME "VXDraw ARA"
+)
+vxdraw_configure_common(VXDrawARA)
+target_compile_definitions(VXDrawARA PRIVATE
+    JucePlugin_Enable_ARA=1
+    JUCE_ARA=1
 )
 
-target_sources(VXDraw PRIVATE
-    Source/PluginProcessor.h
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.h
-    Source/PluginEditor.cpp
-    Source/ARA/VXDrawARADocumentController.h
-    Source/ARA/VXDrawARADocumentController.cpp
-    Source/Core/RegionStore.h
-    Source/Core/RegionStore.cpp
-    Source/Core/VocalBuffer.h
-    Source/Core/VocalBuffer.cpp
-    Source/DSP/PhoneEffect.h
-    Source/DSP/PhoneEffect.cpp
-    Source/DSP/StutterEffect.h
-    Source/DSP/StutterEffect.cpp
-    Source/DSP/ReverseEffect.h
-    Source/DSP/ReverseEffect.cpp
-    Source/DSP/ThrowEffect.h
-    Source/DSP/ThrowEffect.cpp
-    Source/UI/WaveformCanvas.h
-    Source/UI/WaveformCanvas.cpp
-)
-
-if(VXDRAW_BUILD_ARA)
-    target_include_directories(VXDraw PRIVATE
-        "${VXDRAW_ARA_SDK_DIR_NORM}"
-        "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API"
-        "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_Library"
-    )
+# Nếu project gốc có file VXDrawARADocumentController.cpp, chỉ gắn vào target ARA:
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Source/ARA/VXDrawARADocumentController.cpp")
+    target_sources(VXDrawARA PRIVATE Source/ARA/VXDrawARADocumentController.cpp)
 endif()
-
-target_compile_definitions(VXDraw PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JucePlugin_Enable_ARA=$<BOOL:${VXDRAW_BUILD_ARA}>
-)
-
-if(VXDRAW_BUILD_ARA)
-    target_compile_definitions(VXDraw PUBLIC
-        JUCE_ARA=1
-    )
-endif()
-
-target_link_libraries(VXDraw
-    PRIVATE
-        juce::juce_audio_utils
-        juce::juce_audio_formats
-        juce::juce_dsp
-        juce::juce_gui_extra
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
-        juce::juce_recommended_warning_flags
-)

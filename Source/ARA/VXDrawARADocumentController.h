@@ -1,21 +1,11 @@
+// VXDrawARADocumentController.h
 #pragma once
 
 #if defined (JucePlugin_Enable_ARA) && JucePlugin_Enable_ARA
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
 
 class VXDrawAudioProcessor;
-
-class VXDrawAudioSourceProxy : public juce::ARAAudioSource
-{
-public:
-    using juce::ARAAudioSource::ARAAudioSource;
-
-    void setOwnerProcessor (VXDrawAudioProcessor* proc) noexcept { ownerProcessor = proc; }
-    VXDrawAudioProcessor* getOwnerProcessor() const noexcept { return ownerProcessor; }
-
-private:
-    VXDrawAudioProcessor* ownerProcessor = nullptr;
-};
 
 class VXDrawARADocumentController : public juce::ARADocumentControllerSpecialisation
 {
@@ -27,6 +17,7 @@ public:
                         const juce::String& clipName);
 
     void notifyAudioSourceAdded (juce::ARAAudioSource* audioSource);
+    void clearBoundSource (const juce::ARAAudioSource* sourceToClear = nullptr);
 
     bool doRestoreObjectsFromStream (juce::ARAInputStream& input,
                                      const juce::ARARestoreObjectsFilter* filter) override;
@@ -38,8 +29,8 @@ private:
                               VXDrawAudioProcessor* processor,
                               const juce::String& clipName);
 
-    VXDrawAudioProcessor* boundProcessor = nullptr;
-    juce::ARAAudioSource* activeSource = nullptr;
+    std::atomic<VXDrawAudioProcessor*> boundProcessor { nullptr };
+    std::atomic<juce::ARAAudioSource*> activeSource { nullptr };
     juce::String activeClipName;
 };
 #endif
