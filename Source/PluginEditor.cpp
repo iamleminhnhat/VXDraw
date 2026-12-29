@@ -16,13 +16,13 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         audioProcessor.getRegionStore().add (start, end, type, canvas.loopBeats);
     };
-    canvas.onRegionResized = [this] (int index, float newStart, float newEnd)
-    {
-        audioProcessor.getRegionStore().updateBounds (index, newStart, newEnd, canvas.loopBeats);
-    };
     canvas.onRegionRemoved = [this] (float beat)
     {
         audioProcessor.getRegionStore().removeAt (beat);
+    };
+    canvas.onRegionResized = [this] (int index, float newStart, float newEnd)
+    {
+        audioProcessor.getRegionStore().updateBounds (index, newStart, newEnd, canvas.loopBeats);
     };
     canvas.onFileDropped = [this] (const juce::File& file)
     {
@@ -88,15 +88,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         if (audioProcessor.tryLoadFromAraTrack())
         {
-            const auto& vb = audioProcessor.getVocalBuffer();
-            const float total = std::max (1.0f, vb.getDurationBeats());
-            canvas.loopBeats     = total;
-            canvas.viewStartBeat = 0.0f;
-            canvas.viewBeats     = total;
-
-            syncScrollBarRange();
-            refreshVisiblePeaks();
-            updateLockState();
+            applyLoadedVocalViewport();
             repaint();
             return;
         }
@@ -130,9 +122,18 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     bypassBtn.onClick = [this] { audioProcessor.setBypassed (bypassBtn.getToggleState()); };
 
     setSize (920, 448);
-    syncScrollBarRange();
-    refreshVisiblePeaks();
-    updateLockState();
+
+    // Tự nạp nếu ARA đã đẩy sẵn buffer trước khi mở GUI
+    audioProcessor.consumeAraAudioDirty();
+    if (audioProcessor.tryLoadFromAraTrack())
+        applyLoadedVocalViewport();
+    else
+    {
+        syncScrollBarRange();
+        refreshVisiblePeaks();
+        updateLockState();
+    }
+
     startTimerHz (30);
 }
 
@@ -167,16 +168,21 @@ void VXDrawAudioProcessorEditor::loadVocalFile (const juce::File& file)
 
     if (vb.loadFromFile (file, bpm))
     {
-        const float total = std::max (1.0f, vb.getDurationBeats());
-        canvas.loopBeats     = total;
-        canvas.viewStartBeat = 0.0f;
-        canvas.viewBeats     = total;
-
-        syncScrollBarRange();
-        refreshVisiblePeaks();
-        updateLockState();
+        applyLoadedVocalViewport();
         repaint();
     }
+}
+
+void VXDrawAudioProcessorEditor::applyLoadedVocalViewport()
+{
+    const float total = std::max (1.0f, audioProcessor.getVocalBuffer().getDurationBeats());
+    canvas.loopBeats     = total;
+    canvas.viewStartBeat = 0.0f;
+    canvas.viewBeats     = total;
+
+    syncScrollBarRange();
+    refreshVisiblePeaks();
+    updateLockState();
 }
 
 void VXDrawAudioProcessorEditor::refreshVisiblePeaks()
@@ -249,6 +255,9 @@ void VXDrawAudioProcessorEditor::updateLockState()
 
 void VXDrawAudioProcessorEditor::timerCallback()
 {
+    if (audioProcessor.consumeAraAudioDirty() && audioProcessor.tryLoadFromAraTrack())
+        applyLoadedVocalViewport();
+
     canvas.repaint();
 }
 
@@ -260,14 +269,24 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("VXDraw", 20, 14, 120, 30, juce::Justification::centredLeft);
 
     const auto& vb = audioProcessor.getVocalBuffer();
-    const juce::String info = vb.hasAudio()
-        ? ("Loaded: " + vb.getFileName() + "  (" + juce::String (vb.getDurationSeconds(), 1)
-           + "s)  |  Scroll/Drag bar  |  Ctrl+Wheel zoom")
-        : "Load vocal file (or drag & drop) to unlock tools";
+    juce::String info;
+    if (vb.hasAudio())
+    {
+        info = "Loaded: " + vb.getFileName() + "  (" + juce::String (vb.getDurationSeconds(), 1)
+             + "s)  |  Scroll/Drag bar  |  Ctrl+Wheel zoom";
+    }
+    else if (audioProcessor.isAraActive())
+    {
+        info = "ARA active: waiting for track audio (or click LOAD VOCAL / drop file)";
+    }
+    else
+    {
+        info = "Load vocal file (or drag & drop) to unlock tools";
+    }
 
     g.setColour (juce::Colours::grey);
     g.setFont (juce::Font (juce::FontOptions (12.0f)));
-    g.drawText (info, 125, 18, 620, 22, juce::Justification::centredLeft, true);
+    g.drawText (info, 125, 18, 650, 22, juce::Justification::centredLeft, true);
 }
 
 void VXDrawAudioProcessorEditor::resized()

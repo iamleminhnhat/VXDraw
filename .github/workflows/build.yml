@@ -14,6 +14,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Checkout ARA SDK
+        uses: actions/checkout@v4
+        with:
+          repository: Celemony/ARA_SDK
+          path: third_party/ARA_SDK
+
       - name: Cache JUCE FetchContent & Build
         uses: actions/cache@v4
         with:
@@ -25,7 +31,7 @@ jobs:
             vxdraw-juce-win-
 
       - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
 
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel

@@ -7,12 +7,23 @@
 #include "DSP/ReverseEffect.h"
 #include "DSP/ThrowEffect.h"
 #include <atomic>
+#include <mutex>
+#include <vector>
+
+#if defined (JucePlugin_Enable_ARA) && JucePlugin_Enable_ARA
+    #define VXDRAW_HAS_ARA 1
+#else
+    #define VXDRAW_HAS_ARA 0
+#endif
 
 class VXDrawAudioProcessor : public juce::AudioProcessor
+#if VXDRAW_HAS_ARA
+                           , public juce::AudioProcessorARAExtension
+#endif
 {
 public:
     static constexpr float kLoopBeats = 16.0f;
-    bool tryLoadFromAraTrack();
+
     VXDrawAudioProcessor();
     ~VXDrawAudioProcessor() override;
 
@@ -49,13 +60,30 @@ public:
     void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass, std::memory_order_release); }
     bool getBypassed() const { return isPluginBypassed.load (std::memory_order_acquire); }
 
+    bool isAraActive() const;
+    bool tryLoadFromAraTrack();
+    void pushAraAudioBuffer (const float* left, const float* right,
+                             int64_t numSamples, double sampleRate,
+                             const juce::String& sourceName);
+    bool consumeAraAudioDirty() { return araAudioDirty.exchange (false, std::memory_order_acq_rel); }
+
 private:
+    void syncAraBindingOnPrepare();
+
     RegionStore regionStore;
     VocalBuffer vocalBuffer;
 
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<bool> isPluginBypassed { false };
+    std::atomic<bool> araAudioDirty { false };
+
+    mutable std::mutex pendingAraMutex;
+    bool hasPendingAraAudio = false;
+    double pendingAraSampleRate = 44100.0;
+    juce::String pendingAraName;
+    std::vector<float> pendingAraL;
+    std::vector<float> pendingAraR;
 
     double currentSampleRate = 44100.0;
 

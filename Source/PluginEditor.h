@@ -22,6 +22,7 @@ private:
 
     void openFileChooser();
     void loadVocalFile (const juce::File& file);
+    void applyLoadedVocalViewport();
     void refreshVisiblePeaks();
     void syncScrollBarRange();
     void setZoomSpan (float newSpanBeats);

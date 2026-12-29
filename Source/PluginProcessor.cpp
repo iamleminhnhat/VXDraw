@@ -20,11 +20,77 @@ float VXDrawAudioProcessor::getActiveLoopBeats() const
     return kLoopBeats;
 }
 
+bool VXDrawAudioProcessor::isAraActive() const
+{
+#if VXDRAW_HAS_ARA
+    return isBoundToARA();
+#else
+    return false;
+#endif
+}
+
+void VXDrawAudioProcessor::syncAraBindingOnPrepare()
+{
+#if VXDRAW_HAS_ARA
+    if (! isBoundToARA())
+        return;
+
+    // Nếu DocumentController / PlaybackRenderer đã có sẵn audio source,
+    // bindProcessor(...) ở Bước 2 sẽ đẩy qua pushAraAudioBuffer(...).
+    // Đặt cờ dirty để UI kiểm tra lại khi mở editor nếu đã có buffer chờ.
+    std::lock_guard<std::mutex> lock (pendingAraMutex);
+    if (hasPendingAraAudio)
+        araAudioDirty.store (true, std::memory_order_release);
+#endif
+}
+
+void VXDrawAudioProcessor::pushAraAudioBuffer (const float* left, const float* right,
+                                                 int64_t numSamples, double sampleRate,
+                                                 const juce::String& sourceName)
+{
+    if (left == nullptr || numSamples <= 0 || sampleRate <= 0.0)
+        return;
+
+    const float* srcR = (right != nullptr) ? right : left;
+    const size_t n = static_cast<size_t> (numSamples);
+
+    {
+        std::lock_guard<std::mutex> lock (pendingAraMutex);
+        pendingAraL.assign (left, left + n);
+        pendingAraR.assign (srcR, srcR + n);
+        pendingAraSampleRate = sampleRate;
+        pendingAraName = sourceName.isNotEmpty() ? sourceName : "ARA Track Audio";
+        hasPendingAraAudio = true;
+    }
+
+    araAudioDirty.store (true, std::memory_order_release);
+}
+
 bool VXDrawAudioProcessor::tryLoadFromAraTrack()
 {
-    // TODO: Gắn ARA DocumentController / AudioSource thật để đọc clip từ track
-    // và nạp vào vocalBuffer rồi trả về true.
-    return false;
+    std::vector<float> localL;
+    std::vector<float> localR;
+    double localSr = 44100.0;
+    juce::String localName;
+
+    {
+        std::lock_guard<std::mutex> lock (pendingAraMutex);
+        if (! hasPendingAraAudio || pendingAraL.empty())
+            return false;
+
+        localL = std::move (pendingAraL);
+        localR = std::move (pendingAraR);
+        localSr = pendingAraSampleRate;
+        localName = pendingAraName;
+        pendingAraL.clear();
+        pendingAraR.clear();
+        hasPendingAraAudio = false;
+    }
+
+    const double bpm = currentBpm.load (std::memory_order_acquire);
+    return vocalBuffer.loadFromSamples (localL.data(), localR.data(),
+                                        static_cast<int64_t> (localL.size()),
+                                        localSr, localName, bpm);
 }
 
 void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -36,6 +102,8 @@ void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     stutterEffect.prepare (currentSampleRate);
     reverseEffect.prepare (currentSampleRate);
     throwEffect.prepare (currentSampleRate);
+
+    syncAraBindingOnPrepare();
 }
 
 void VXDrawAudioProcessor::releaseResources() {}
