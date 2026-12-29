@@ -84,7 +84,22 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     addAndMakeVisible (loadBtn);
     loadBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF1E88E5"));
     loadBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    loadBtn.onClick = [this] { openFileChooser(); };
+    loadBtn.onClick = [this] { 
+        if (audioProcessor.tryLoadFromAraTrack()) {
+            const auto& vb = audioProcessor.getVocalBuffer();
+            const float total = std::max (1.0f, vb.getDurationBeats());
+            canvas.loopBeats     = total;
+            canvas.viewStartBeat = 0.0f;
+            canvas.viewBeats     = total;
+
+            syncScrollBarRange();
+            refreshVisiblePeaks();
+            updateLockState();
+            repaint();
+            return;
+        }
+        openFileChooser();
+    };
 
     addAndMakeVisible (clearBtn);
     clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
