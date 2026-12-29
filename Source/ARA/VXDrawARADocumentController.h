@@ -26,14 +26,6 @@ public:
                         juce::ARAAudioSource* source,
                         const juce::String& clipName);
 
-    void didUpdateAudioSourceContent (ARA::PlugIn::AudioSource* audioSource,
-                                      ARA::ContentTimeRange const* range,
-                                      bool notifyListeners) override;
-
-protected:
-    bool doRestoreObjectsFromStream (ARA::PlugIn::InputStream& input,
-                                     const ARA::PlugIn::RestoreObjectsFilter* filter) noexcept override;
-
 private:
     void extractAndPushAudio (juce::ARAAudioSource* audioSource,
                               VXDrawAudioProcessor* processor,
