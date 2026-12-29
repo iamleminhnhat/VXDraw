@@ -136,7 +136,8 @@ void WaveformCanvas::paint (juce::Graphics& g)
 }
 
 void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
-{
+{   
+    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
     const float beat = xToBeat (static_cast<float> (e.x));
     if (e.mods.isRightButtonDown())
     {
@@ -152,6 +153,7 @@ void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
 
 void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 {
+    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
     if (! dragging) return;
     endBeat = xToBeat (static_cast<float> (e.x));
     repaint();
@@ -159,6 +161,7 @@ void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 
 void WaveformCanvas::mouseUp (const juce::MouseEvent&)
 {
+    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
     if (! dragging) return;
     dragging = false;
     if (onRegionAdded) onRegionAdded (startBeat, endBeat, activeTool);

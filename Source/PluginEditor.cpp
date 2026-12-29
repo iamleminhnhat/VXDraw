@@ -39,6 +39,10 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         return audioProcessor.getCurrentPlayheadBeat();
     };
+    canvas.isSessionUnlocked = [this]() -> bool
+    {
+        return audioProcessor.getVocalBuffer().canUseEffects();
+    };
     addAndMakeVisible (canvas);
 
     auto setupEffectBtn = [this] (juce::TextButton& btn, EffectType type, juce::Colour col)
@@ -109,6 +113,34 @@ void VXDrawAudioProcessorEditor::timerCallback()
         recBtn.setToggleState (actualRec, juce::dontSendNotification);
 
     canvas.repaint();
+
+    void VXDrawAudioProcessorEditor::timerCallback()
+{
+    auto& vb = audioProcessor.getVocalBuffer();
+    vb.copyPeaksTo (recordedPeaksCache);
+
+    const bool actualRec = vb.isRecording();
+    if (recBtn.getToggleState() != actualRec)
+        recBtn.setToggleState (actualRec, juce::dontSendNotification);
+
+    // Disable toan bo cong cu khi DAW khong co ARA 2 va chua thu vocal xong
+    const bool unlocked = vb.canUseEffects();
+    phoneBtn.setEnabled (unlocked);
+    stutterBtn.setEnabled (unlocked);
+    reverseBtn.setEnabled (unlocked);
+    throwBtn.setEnabled (unlocked);
+    bypassBtn.setEnabled (unlocked);
+
+    // Lam mo nut khi bi khoa de nhin ro trang thai
+    const float alpha = unlocked ? 1.0f : 0.35f;
+    phoneBtn.setAlpha (alpha);
+    stutterBtn.setAlpha (alpha);
+    reverseBtn.setAlpha (alpha);
+    throwBtn.setAlpha (alpha);
+    bypassBtn.setAlpha (alpha);
+
+    canvas.repaint();
+}
 }
 
 void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)

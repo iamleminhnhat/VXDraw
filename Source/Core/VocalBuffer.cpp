@@ -4,10 +4,16 @@
 
 void VocalBuffer::prepare (double sampleRate, double maxSeconds)
 {
-    sampleRateHz = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const double safeSeconds = std::clamp (maxSeconds, 5.0, 1800.0);
-    capacitySamples = std::max (1, static_cast<int> (sampleRateHz * safeSeconds));
+    const double newRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    const double safeSeconds = std::clamp (maxSeconds, 30.0, 1800.0);
+    const int newCapacity = std::max (1, static_cast<int> (newRate * safeSeconds));
 
+    // Neu DAW goi lai prepare() cung sampleRate va da co buffer -> khong xoa vocal / khong ngat REC
+    if (capacitySamples == newCapacity && ! samplesL.empty())
+        return;
+
+    sampleRateHz = newRate;
+    capacitySamples = newCapacity;
     samplesL.assign (static_cast<size_t> (capacitySamples), 0.0f);
     samplesR.assign (static_cast<size_t> (capacitySamples), 0.0f);
 
@@ -50,8 +56,15 @@ void VocalBuffer::notifyTransportState (bool isPlaying, bool stopOnTransportStop
 {
     stopWhenTransportStops = stopOnTransportStop;
 
-    if (wasPlaying && ! isPlaying && stopWhenTransportStops && isRecording())
+    // Chi tu dung khi da thu duoc it nhat ~0.5 giay audio de tranh dung nham luc moi bam REC
+    const int minSamplesBeforeAutoStop = static_cast<int> (sampleRateHz * 0.5);
+    if (stopWhenTransportStops
+        && wasPlaying && ! isPlaying
+        && isRecording()
+        && recordedCount.load (std::memory_order_acquire) >= minSamplesBeforeAutoStop)
+    {
         stopRecording();
+    }
 
     wasPlaying = isPlaying;
 }

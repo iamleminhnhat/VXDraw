@@ -11,7 +11,7 @@ public:
     static constexpr int kPoints = VocalBuffer::kPeakPoints;
     float loopBeats = 16.0f;
     EffectType activeTool = EffectType::Phone;
-
+    std::function<bool()> isSessionUnlocked;
     std::function<void(float, float, EffectType)> onRegionAdded;
     std::function<void(float)> onRegionRemoved;
     std::function<const std::array<EffectRegion, RegionStore::kMaxRegions>&()> getRegions;
