@@ -5,26 +5,29 @@
 #include <array>
 #include <functional>
 
-class WaveformCanvas : public juce::Component
+class WaveformCanvas : public juce::Component,
+                       public juce::FileDragAndDropTarget
 {
 public:
     static constexpr int kPoints = VocalBuffer::kPeakPoints;
     float loopBeats = 16.0f;
     EffectType activeTool = EffectType::Phone;
-    std::function<bool()> isSessionUnlocked;
+
     std::function<void(float, float, EffectType)> onRegionAdded;
     std::function<void(float)> onRegionRemoved;
+    std::function<void(const juce::File&)> onFileDropped;
     std::function<const std::array<EffectRegion, RegionStore::kMaxRegions>&()> getRegions;
-    std::function<const std::array<float, kPoints>&()> getWaveform;
-    std::function<bool()> hasRecordedVocal;
-    std::function<const std::array<float, kPoints>&()> getRecordedPeaks;
-    std::function<bool()> isRecordingVocal;
+    std::function<bool()> hasLoadedVocal;
+    std::function<const std::array<float, kPoints>&()> getLoadedPeaks;
     std::function<float()> getPlayheadBeat;
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
     bool dragging = false;

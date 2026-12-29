@@ -1,129 +1,94 @@
 #include "VocalBuffer.h"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
-void VocalBuffer::prepare (double sampleRate, double maxSeconds)
+VocalBuffer::VocalBuffer()
 {
-    const double newRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const double safeSeconds = std::clamp (maxSeconds, 30.0, 1800.0);
-    const int newCapacity = std::max (1, static_cast<int> (newRate * safeSeconds));
-
-    // Neu DAW goi lai prepare() cung sampleRate va da co buffer -> khong xoa vocal / khong ngat REC
-    if (capacitySamples == newCapacity && ! samplesL.empty())
-        return;
-
-    sampleRateHz = newRate;
-    capacitySamples = newCapacity;
-    samplesL.assign (static_cast<size_t> (capacitySamples), 0.0f);
-    samplesR.assign (static_cast<size_t> (capacitySamples), 0.0f);
-
-    recording.store (false, std::memory_order_release);
-    recordedCount.store (0, std::memory_order_release);
-    wasPlaying = false;
-
-    peaksA.fill (0.0f);
-    peaksB.fill (0.0f);
-    activePeakBuffer.store (0, std::memory_order_release);
+    formatManager.registerBasicFormats();
+    peaks.fill (0.0f);
 }
 
-void VocalBuffer::startRecording()
+void VocalBuffer::prepare (double sampleRate)
 {
-    recordedCount.store (0, std::memory_order_release);
-    peaksA.fill (0.0f);
-    peaksB.fill (0.0f);
-    activePeakBuffer.store (0, std::memory_order_release);
-    recording.store (true, std::memory_order_release);
+    hostSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 }
 
-void VocalBuffer::stopRecording()
+bool VocalBuffer::loadFromFile (const juce::File& file, double targetBpm)
 {
-    if (! recording.exchange (false, std::memory_order_acq_rel))
-        return;
+    if (! file.existsAsFile())
+        return false;
 
-    recomputePeaksLocked();
+    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0)
+        return false;
+
+    const int numSamples = static_cast<int> (reader->lengthInSamples);
+    const int numChannels = static_cast<int> (std::max<unsigned int> (1, reader->numChannels));
+
+    juce::AudioBuffer<float> tempBuffer (numChannels, numSamples);
+    if (! reader->read (&tempBuffer, 0, numSamples, 0, true, numChannels > 1))
+        return false;
+
+    samplesL.resize (static_cast<size_t> (numSamples));
+    samplesR.resize (static_cast<size_t> (numSamples));
+
+    const float* srcL = tempBuffer.getReadPointer (0);
+    const float* srcR = numChannels > 1 ? tempBuffer.getReadPointer (1) : srcL;
+
+    std::copy (srcL, srcL + numSamples, samplesL.begin());
+    std::copy (srcR, srcR + numSamples, samplesR.begin());
+
+    fileSampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : hostSampleRate;
+    loadedFileName = file.getFileName();
+    totalSamples.store (numSamples, std::memory_order_release);
+
+    const double safeBpm = targetBpm > 1.0 ? targetBpm : 120.0;
+    const double seconds = static_cast<double> (numSamples) / fileSampleRate;
+    durationBeats.store (std::max (1.0f, static_cast<float> (seconds * (safeBpm / 60.0))),
+                         std::memory_order_release);
+
+    computePeaks();
+    loaded.store (true, std::memory_order_release);
+    return true;
 }
 
 void VocalBuffer::clear()
 {
-    recording.store (false, std::memory_order_release);
-    recordedCount.store (0, std::memory_order_release);
-    peaksA.fill (0.0f);
-    peaksB.fill (0.0f);
-    activePeakBuffer.store (0, std::memory_order_release);
+    loaded.store (false, std::memory_order_release);
+    totalSamples.store (0, std::memory_order_release);
+    durationBeats.store (16.0f, std::memory_order_release);
+    loadedFileName.clear();
+    samplesL.clear();
+    samplesR.clear();
+    peaks.fill (0.0f);
 }
 
-void VocalBuffer::notifyTransportState (bool isPlaying, bool stopOnTransportStop)
+double VocalBuffer::getDurationSeconds() const
 {
-    stopWhenTransportStops = stopOnTransportStop;
-
-    // Chi tu dung khi da thu duoc it nhat ~0.5 giay audio de tranh dung nham luc moi bam REC
-    const int minSamplesBeforeAutoStop = static_cast<int> (sampleRateHz * 0.5);
-    if (stopWhenTransportStops
-        && wasPlaying && ! isPlaying
-        && isRecording()
-        && recordedCount.load (std::memory_order_acquire) >= minSamplesBeforeAutoStop)
-    {
-        stopRecording();
-    }
-
-    wasPlaying = isPlaying;
+    const int count = totalSamples.load (std::memory_order_acquire);
+    if (count <= 0 || fileSampleRate <= 0.0)
+        return 0.0;
+    return static_cast<double> (count) / fileSampleRate;
 }
 
-float VocalBuffer::getFillRatio() const
+void VocalBuffer::computePeaks()
 {
-    if (capacitySamples <= 0)
-        return 0.0f;
-
-    return static_cast<float> (recordedCount.load (std::memory_order_acquire))
-         / static_cast<float> (capacitySamples);
-}
-
-void VocalBuffer::pushSample (float left, float right)
-{
-    if (! recording.load (std::memory_order_acquire))
+    peaks.fill (0.0f);
+    const int count = static_cast<int> (samplesL.size());
+    if (count <= 0)
         return;
 
-    const int idx = recordedCount.load (std::memory_order_acquire);
-    if (idx >= capacitySamples)
+    for (int i = 0; i < count; ++i)
     {
-        stopRecording();
-        return;
+        const int bucket = std::clamp ((i * kPeakPoints) / count, 0, kPeakPoints - 1);
+        const float mag = std::max (std::abs (samplesL[static_cast<size_t> (i)]),
+                                    std::abs (samplesR[static_cast<size_t> (i)]));
+        peaks[static_cast<size_t> (bucket)] = std::max (peaks[static_cast<size_t> (bucket)], mag);
     }
-
-    samplesL[static_cast<size_t> (idx)] = left;
-    samplesR[static_cast<size_t> (idx)] = right;
-
-    const int nextCount = idx + 1;
-    recordedCount.store (nextCount, std::memory_order_release);
-
-    if ((nextCount % 4096) == 0 || nextCount == capacitySamples)
-        recomputePeaksLocked();
-}
-
-void VocalBuffer::recomputePeaksLocked()
-{
-    const int count = std::min (recordedCount.load (std::memory_order_acquire), capacitySamples);
-    auto& target = (activePeakBuffer.load (std::memory_order_acquire) == 0) ? peaksB : peaksA;
-    target.fill (0.0f);
-
-    if (count > 0)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            const int bucket = std::clamp ((i * kPeakPoints) / count, 0, kPeakPoints - 1);
-            const float mag = std::max (std::abs (samplesL[static_cast<size_t> (i)]),
-                                        std::abs (samplesR[static_cast<size_t> (i)]));
-            target[static_cast<size_t> (bucket)] = std::max (target[static_cast<size_t> (bucket)], mag);
-        }
-    }
-
-    activePeakBuffer.store ((activePeakBuffer.load (std::memory_order_acquire) == 0) ? 1 : 0,
-                            std::memory_order_release);
-    peakVersion.fetch_add (1, std::memory_order_release);
 }
 
 void VocalBuffer::copyPeaksTo (std::array<float, kPeakPoints>& dest) const
 {
-    const auto& src = (activePeakBuffer.load (std::memory_order_acquire) == 0) ? peaksA : peaksB;
-    dest = src;
+    dest = peaks;
 }

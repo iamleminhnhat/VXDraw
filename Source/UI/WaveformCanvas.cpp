@@ -10,8 +10,7 @@ float WaveformCanvas::safeLoopBeats() const
 float WaveformCanvas::xToBeat (float x) const
 {
     const float w = std::max (1.0f, static_cast<float> (getWidth()));
-    const float norm = juce::jlimit (0.0f, 1.0f, x / w);
-    return norm * safeLoopBeats();
+    return juce::jlimit (0.0f, 1.0f, x / w) * safeLoopBeats();
 }
 
 float WaveformCanvas::beatToX (float beat) const
@@ -49,7 +48,6 @@ void WaveformCanvas::paint (juce::Graphics& g)
     const auto area = getLocalBounds().toFloat();
     g.fillAll (juce::Colour::fromString ("FF1A1A22"));
 
-    // Luoi beat / bar
     const int totalBeats = std::max (1, static_cast<int> (std::ceil (safeLoopBeats())));
     for (int b = 0; b <= totalBeats; ++b)
     {
@@ -60,15 +58,14 @@ void WaveformCanvas::paint (juce::Graphics& g)
         g.drawVerticalLine (static_cast<int> (x), area.getY(), area.getBottom());
     }
 
-    // Uu tien ve waveform vocal da thu; fallback sang peak real-time
-    const bool useRecorded = (hasRecordedVocal && hasRecordedVocal() && getRecordedPeaks);
-    if (useRecorded || getWaveform)
+    const bool unlocked = hasLoadedVocal && hasLoadedVocal();
+
+    if (unlocked && getLoadedPeaks)
     {
-        const auto& wf = useRecorded ? getRecordedPeaks() : getWaveform();
+        const auto& wf = getLoadedPeaks();
         const float midY = area.getCentreY();
         const float maxH = area.getHeight() * 0.42f;
-        g.setColour (useRecorded ? juce::Colour::fromString ("FF4FC3F7").withAlpha (0.90f)
-                                 : juce::Colour::fromString ("FF6E7681").withAlpha (0.75f));
+        g.setColour (juce::Colour::fromString ("FF4FC3F7").withAlpha (0.90f));
 
         for (int i = 0; i < kPoints; ++i)
         {
@@ -79,8 +76,7 @@ void WaveformCanvas::paint (juce::Graphics& g)
         }
     }
 
-    // Cac vung effect da ve
-    if (getRegions)
+    if (unlocked && getRegions)
     {
         for (const auto& r : getRegions())
         {
@@ -99,14 +95,13 @@ void WaveformCanvas::paint (juce::Graphics& g)
             const auto label = nameFor (r.type);
             if (label.isNotEmpty())
             {
-                g.setFont (juce::Font (11.0f, juce::Font::bold));
+                g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
                 g.drawText (label, rect.reduced (4.0f), juce::Justification::topLeft, true);
             }
         }
     }
 
-    // Vung dang keo chuot
-    if (dragging)
+    if (dragging && unlocked)
     {
         const float x1 = beatToX (std::min (startBeat, endBeat));
         const float x2 = beatToX (std::max (startBeat, endBeat));
@@ -115,29 +110,36 @@ void WaveformCanvas::paint (juce::Graphics& g)
                                 std::max (1.0f, area.getHeight() - 4.0f), 4.0f);
     }
 
-    // Badge REC neu dang thu vocal
-    if (isRecordingVocal && isRecordingVocal())
-    {
-        const juce::Rectangle<float> badge (area.getRight() - 78.0f, 8.0f, 70.0f, 22.0f);
-        g.setColour (juce::Colours::red.withAlpha (0.85f));
-        g.fillRoundedRectangle (badge, 4.0f);
-        g.setColour (juce::Colours::white);
-        g.setFont (juce::Font (11.0f, juce::Font::bold));
-        g.drawText ("REC LIVE", badge, juce::Justification::centred, false);
-    }
-
-    // Playhead
-    if (getPlayheadBeat)
+    if (unlocked && getPlayheadBeat)
     {
         const float phX = beatToX (getPlayheadBeat());
         g.setColour (juce::Colours::white);
         g.drawLine (phX, 0.0f, phX, area.getHeight(), 2.0f);
     }
+
+    if (! unlocked)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillAll();
+
+        g.setColour (juce::Colours::white.withAlpha (0.92f));
+        g.setFont (juce::Font (juce::FontOptions (16.0f).withStyle ("Bold")));
+        g.drawText ("No vocal loaded", area.withTrimmedBottom (20.0f),
+                    juce::Justification::centred, false);
+
+        g.setColour (juce::Colour::fromString ("FFB0BEC5"));
+        g.setFont (juce::Font (juce::FontOptions (12.0f)));
+        g.drawText ("Click LOAD VOCAL or drag & drop WAV / MP3 / FLAC / AIFF here",
+                    area.withTrimmedTop (24.0f),
+                    juce::Justification::centred, false);
+    }
 }
 
 void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
-{   
-    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
+{
+    if (! hasLoadedVocal || ! hasLoadedVocal())
+        return;
+
     const float beat = xToBeat (static_cast<float> (e.x));
     if (e.mods.isRightButtonDown())
     {
@@ -153,7 +155,6 @@ void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
 
 void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
     if (! dragging) return;
     endBeat = xToBeat (static_cast<float> (e.x));
     repaint();
@@ -161,9 +162,30 @@ void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 
 void WaveformCanvas::mouseUp (const juce::MouseEvent&)
 {
-    if (! isSessionUnlocked || ! isSessionUnlocked()) return;
     if (! dragging) return;
     dragging = false;
     if (onRegionAdded) onRegionAdded (startBeat, endBeat, activeTool);
     repaint();
+}
+
+bool WaveformCanvas::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& path : files)
+    {
+        if (path.endsWithIgnoreCase (".wav") || path.endsWithIgnoreCase (".mp3")
+         || path.endsWithIgnoreCase (".flac") || path.endsWithIgnoreCase (".aiff")
+         || path.endsWithIgnoreCase (".aif"))
+            return true;
+    }
+    return false;
+}
+
+void WaveformCanvas::filesDropped (const juce::StringArray& files, int, int)
+{
+    if (files.isEmpty() || ! onFileDropped)
+        return;
+
+    const juce::File f (files[0]);
+    if (f.existsAsFile())
+        onFileDropped (f);
 }

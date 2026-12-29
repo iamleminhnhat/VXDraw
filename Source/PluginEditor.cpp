@@ -4,44 +4,36 @@
 VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    recordedPeaksCache.fill (0.0f);
+    loadedPeaksCache.fill (0.0f);
 
     canvas.loopBeats = VXDrawAudioProcessor::kLoopBeats;
     canvas.onRegionAdded = [this] (float start, float end, EffectType type)
     {
-        audioProcessor.getRegionStore().add (start, end, type, VXDrawAudioProcessor::kLoopBeats);
+        audioProcessor.getRegionStore().add (start, end, type, canvas.loopBeats);
     };
     canvas.onRegionRemoved = [this] (float beat)
     {
         audioProcessor.getRegionStore().removeAt (beat);
     };
+    canvas.onFileDropped = [this] (const juce::File& file)
+    {
+        loadVocalFile (file);
+    };
     canvas.getRegions = [this]() -> const std::array<EffectRegion, RegionStore::kMaxRegions>&
     {
         return audioProcessor.getRegionStore().getAll();
     };
-    canvas.getWaveform = [this]() -> const std::array<float, WaveformCanvas::kPoints>&
-    {
-        return audioProcessor.getWaveform();
-    };
-    canvas.hasRecordedVocal = [this]() -> bool
+    canvas.hasLoadedVocal = [this]() -> bool
     {
         return audioProcessor.getVocalBuffer().hasAudio();
     };
-    canvas.getRecordedPeaks = [this]() -> const std::array<float, WaveformCanvas::kPoints>&
+    canvas.getLoadedPeaks = [this]() -> const std::array<float, WaveformCanvas::kPoints>&
     {
-        return recordedPeaksCache;
-    };
-    canvas.isRecordingVocal = [this]() -> bool
-    {
-        return audioProcessor.getVocalBuffer().isRecording();
+        return loadedPeaksCache;
     };
     canvas.getPlayheadBeat = [this]() -> float
     {
         return audioProcessor.getCurrentPlayheadBeat();
-    };
-    canvas.isSessionUnlocked = [this]() -> bool
-    {
-        return audioProcessor.getVocalBuffer().canUseEffects();
     };
     addAndMakeVisible (canvas);
 
@@ -58,33 +50,21 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     setupEffectBtn (reverseBtn, EffectType::Reverse, juce::Colour::fromString ("FFAB47BC"));
     setupEffectBtn (throwBtn,   EffectType::Throw,   juce::Colour::fromString ("FF66BB6A"));
 
-    addAndMakeVisible (recBtn);
-    recBtn.setClickingTogglesState (true);
-    recBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF3A1D24"));
-    recBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colours::red.withAlpha (0.85f));
-    recBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    recBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
-    recBtn.onClick = [this]
-    {
-        auto& vb = audioProcessor.getVocalBuffer();
-        if (recBtn.getToggleState())
-            vb.startRecording();
-        else
-            vb.stopRecording();
-
-        vb.copyPeaksTo (recordedPeaksCache);
-        canvas.repaint();
-    };
+    addAndMakeVisible (loadBtn);
+    loadBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF1E88E5"));
+    loadBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    loadBtn.onClick = [this] { openFileChooser(); };
 
     addAndMakeVisible (clearBtn);
     clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
     clearBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     clearBtn.onClick = [this]
     {
-        recBtn.setToggleState (false, juce::dontSendNotification);
         audioProcessor.getVocalBuffer().clear();
         audioProcessor.getRegionStore().clear();
-        recordedPeaksCache.fill (0.0f);
+        loadedPeaksCache.fill (0.0f);
+        canvas.loopBeats = VXDrawAudioProcessor::kLoopBeats;
+        updateLockState();
         canvas.repaint();
     };
 
@@ -95,7 +75,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     bypassBtn.onClick = [this] { audioProcessor.setBypassed (bypassBtn.getToggleState()); };
 
     setSize (920, 420);
-    timerCallback();
+    updateLockState();
     startTimerHz (30);
 }
 
@@ -104,31 +84,50 @@ VXDrawAudioProcessorEditor::~VXDrawAudioProcessorEditor()
     stopTimer();
 }
 
-void VXDrawAudioProcessorEditor::timerCallback()
+void VXDrawAudioProcessorEditor::openFileChooser()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Select vocal audio file",
+        juce::File {},
+        "*.wav;*.mp3;*.flac;*.aiff;*.aif");
+
+    const auto flags = juce::FileBrowserComponent::openMode
+                     | juce::FileBrowserComponent::canSelectFiles;
+
+    fileChooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (file.existsAsFile())
+            loadVocalFile (file);
+    });
+}
+
+void VXDrawAudioProcessorEditor::loadVocalFile (const juce::File& file)
 {
     auto& vb = audioProcessor.getVocalBuffer();
-    vb.copyPeaksTo (recordedPeaksCache);
+    if (vb.loadFromFile (file, 120.0))
+    {
+        vb.copyPeaksTo (loadedPeaksCache);
+        canvas.loopBeats = vb.getDurationBeats();
+        updateLockState();
+        repaint();
+    }
+}
 
-    const bool actualRec = vb.isRecording();
-    if (recBtn.getToggleState() != actualRec)
-        recBtn.setToggleState (actualRec, juce::dontSendNotification);
-
-    // Disable toan bo cong cu khi DAW khong co ARA 2 va chua thu vocal xong
-    const bool unlocked = vb.canUseEffects();
-    phoneBtn.setEnabled (unlocked);
-    stutterBtn.setEnabled (unlocked);
-    reverseBtn.setEnabled (unlocked);
-    throwBtn.setEnabled (unlocked);
-    bypassBtn.setEnabled (unlocked);
-
-    // Lam mo nut khi bi khoa de nhin ro trang thai
+void VXDrawAudioProcessorEditor::updateLockState()
+{
+    const bool unlocked = audioProcessor.getVocalBuffer().canUseEffects();
     const float alpha = unlocked ? 1.0f : 0.35f;
-    phoneBtn.setAlpha (alpha);
-    stutterBtn.setAlpha (alpha);
-    reverseBtn.setAlpha (alpha);
-    throwBtn.setAlpha (alpha);
-    bypassBtn.setAlpha (alpha);
 
+    for (auto* b : { &phoneBtn, &stutterBtn, &reverseBtn, &throwBtn, &bypassBtn, &clearBtn })
+    {
+        b->setEnabled (unlocked);
+        b->setAlpha (alpha);
+    }
+}
+
+void VXDrawAudioProcessorEditor::timerCallback()
+{
     canvas.repaint();
 }
 
@@ -139,10 +138,14 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (juce::Font (juce::FontOptions (20.0f).withStyle ("Bold")));
     g.drawText ("VXDraw", 20, 14, 120, 30, juce::Justification::centredLeft);
 
+    const auto& vb = audioProcessor.getVocalBuffer();
+    const juce::String info = vb.hasAudio()
+        ? ("Loaded: " + vb.getFileName() + "  (" + juce::String (vb.getDurationSeconds(), 1) + "s)  |  Left-drag to paint")
+        : "Load vocal file (or drag & drop) to unlock tools";
+
     g.setColour (juce::Colours::grey);
     g.setFont (juce::Font (juce::FontOptions (12.0f)));
-    g.drawText ("REC vocal  |  Left-drag to paint  |  Right-click to delete",
-                125, 18, 460, 22, juce::Justification::centredLeft);
+    g.drawText (info, 125, 18, 560, 22, juce::Justification::centredLeft, true);
 }
 
 void VXDrawAudioProcessorEditor::resized()
@@ -159,5 +162,5 @@ void VXDrawAudioProcessorEditor::resized()
 
     clearBtn.setBounds (bar.removeFromRight (88));
     bar.removeFromRight (8);
-    recBtn.setBounds (bar.removeFromRight (88));
+    loadBtn.setBounds (bar.removeFromRight (112));
 }

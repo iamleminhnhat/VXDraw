@@ -6,14 +6,12 @@
 #include "DSP/StutterEffect.h"
 #include "DSP/ReverseEffect.h"
 #include "DSP/ThrowEffect.h"
-#include <array>
 #include <atomic>
 
 class VXDrawAudioProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr float kLoopBeats    = 16.0f;
-    static constexpr int kWaveformPoints = VocalBuffer::kPeakPoints;
+    static constexpr float kLoopBeats = 16.0f;
 
     VXDrawAudioProcessor();
     ~VXDrawAudioProcessor() override;
@@ -43,19 +41,23 @@ public:
 
     RegionStore& getRegionStore() { return regionStore; }
     VocalBuffer& getVocalBuffer() { return vocalBuffer; }
-    const std::array<float, kWaveformPoints>& getWaveform() const { return waveformPeaks; }
+
+    float getActiveLoopBeats() const;
     float getCurrentPlayheadBeat() const { return currentPlayheadBeat.load (std::memory_order_acquire); }
+    double getCurrentBpm() const { return currentBpm.load (std::memory_order_acquire); }
+
     void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass, std::memory_order_release); }
     bool getBypassed() const { return isPluginBypassed.load (std::memory_order_acquire); }
 
 private:
     RegionStore regionStore;
     VocalBuffer vocalBuffer;
-    std::array<float, kWaveformPoints> waveformPeaks {};
+
     std::atomic<float> currentPlayheadBeat { 0.0f };
+    std::atomic<double> currentBpm { 120.0 };
     std::atomic<bool> isPluginBypassed { false };
+
     double currentSampleRate = 44100.0;
-    double currentBpm = 120.0;
 
     PhoneEffect   phoneEffect;
     StutterEffect stutterEffect;

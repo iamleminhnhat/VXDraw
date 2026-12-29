@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UI/WaveformCanvas.h"
 #include <array>
+#include <memory>
 
 class VXDrawAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    private juce::Timer
@@ -16,17 +17,21 @@ public:
 
 private:
     void timerCallback() override;
+    void openFileChooser();
+    void loadVocalFile (const juce::File& file);
+    void updateLockState();
 
     VXDrawAudioProcessor& audioProcessor;
     WaveformCanvas canvas;
 
-    std::array<float, WaveformCanvas::kPoints> recordedPeaksCache {};
+    std::array<float, WaveformCanvas::kPoints> loadedPeaksCache {};
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     juce::TextButton phoneBtn   { "PHONE" };
     juce::TextButton stutterBtn { "STUTTER" };
     juce::TextButton reverseBtn { "REVERSE" };
     juce::TextButton throwBtn   { "THROW" };
-    juce::TextButton recBtn     { "REC" };
+    juce::TextButton loadBtn    { "LOAD VOCAL" };
     juce::TextButton clearBtn   { "CLEAR" };
     juce::TextButton bypassBtn  { "BYPASS" };
 

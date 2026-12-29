@@ -1,4 +1,7 @@
 #pragma once
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_core/juce_core.h>
 #include <array>
 #include <atomic>
 #include <vector>
@@ -8,46 +11,35 @@ class VocalBuffer
 public:
     static constexpr int kPeakPoints = 512;
 
-    // Mac dinh 600s (10 phut) de khong bi dung som; cap phat san trong prepare()
-    void prepare (double sampleRate, double maxSeconds = 600.0);
-    void startRecording();
-    void stopRecording();
+    VocalBuffer();
+
+    void prepare (double sampleRate);
+    bool loadFromFile (const juce::File& file, double targetBpm);
     void clear();
 
-    // Goi khi DAW transport dung hoac het doan phat neu dang REC
-    void notifyTransportState (bool isPlaying, bool stopOnTransportStop = true);
+    bool hasAudio() const { return loaded.load (std::memory_order_acquire); }
+    bool canUseEffects() const { return hasAudio(); }
+    int getNumSamples() const { return totalSamples.load (std::memory_order_acquire); }
+    double getSampleRate() const { return fileSampleRate; }
+    double getDurationSeconds() const;
+    float getDurationBeats() const { return durationBeats.load (std::memory_order_acquire); }
+    juce::String getFileName() const { return loadedFileName; }
 
-    bool isRecording() const { return recording.load (std::memory_order_acquire); }
-    bool hasAudio() const { return recordedCount.load (std::memory_order_acquire) > 0; }
-    int getRecordedCount() const { return recordedCount.load (std::memory_order_acquire); }
-    double getSampleRate() const { return sampleRateHz; }
-    float getFillRatio() const;
-
-    void setAraVocalLoaded (bool loaded) { araLoaded.store (loaded, std::memory_order_release); }
-    bool isAraVocalLoaded() const { return araLoaded.load (std::memory_order_acquire); }
-    bool canUseEffects() const { return isAraVocalLoaded() || hasAudio(); }
-
-    void pushSample (float left, float right);
     void copyPeaksTo (std::array<float, kPeakPoints>& dest) const;
 
 private:
-    void recomputePeaksLocked();
+    void computePeaks();
 
-    double sampleRateHz = 44100.0;
-    int capacitySamples = 0;
-
+    juce::AudioFormatManager formatManager;
     std::vector<float> samplesL;
     std::vector<float> samplesR;
 
-    std::atomic<bool> recording { false };
-    std::atomic<bool> araLoaded { false };
-    std::atomic<int> recordedCount { 0 };
-    std::atomic<int> peakVersion { 0 };
+    double fileSampleRate = 44100.0;
+    double hostSampleRate = 44100.0;
+    std::atomic<int> totalSamples { 0 };
+    std::atomic<float> durationBeats { 16.0f };
+    std::atomic<bool> loaded { false };
+    juce::String loadedFileName;
 
-    bool wasPlaying = false;
-    bool stopWhenTransportStops = true;
-
-    mutable std::array<float, kPeakPoints> peaksA {};
-    mutable std::array<float, kPeakPoints> peaksB {};
-    mutable std::atomic<int> activePeakBuffer { 0 };
+    std::array<float, kPeakPoints> peaks {};
 };
