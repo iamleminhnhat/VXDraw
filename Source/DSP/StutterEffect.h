@@ -1,16 +1,17 @@
-// Source/DSP/StutterEffect.h
 #pragma once
 #include <vector>
 
-class StutterEffect
+class ReverseEffect
 {
 public:
     void prepare (double sampleRate);
     void pushSample (float left, float right);
-    void processSample (float& left, float& right, bool active, double bpm);
+    void processSample (float& left, float& right, bool active);
+
 private:
-    double sr = 44100.0;
     std::vector<float> bufL, bufR;
-    int size = 1, writePos = 0, startPos = 0, offset = 0;
+    int size = 1;
+    int writePos = 0;
+    int readPos = 0;
     bool wasActive = false;
 };
