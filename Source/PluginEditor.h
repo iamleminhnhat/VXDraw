@@ -5,6 +5,7 @@
 #include "UI/WaveformCanvas.h"
 #include "UI/EffectInspectorPanel.h"
 #include <array>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -29,7 +30,7 @@ private:
         EffectType type;
         const char* label;
         juce::Colour accent;
-        float mix = 1.0f;
+        float mix = 0.0f;
         bool activeCard = false;
         juce::Rectangle<int> bounds;
         juce::Rectangle<int> mixKnobBounds;
@@ -79,6 +80,16 @@ private:
     float outGainDb = 0.0f;
     int cardScrollOffset = 0;
 
+    std::array<double, 7> lastInspectorLevelsDb {
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::quiet_NaN()
+    };
+
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> undoStack;
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> redoStack;
 
@@ -88,12 +99,12 @@ private:
     juce::Rectangle<int> cardScrollRightRect;
 
     std::array<EffectCardModel, 6> effectCards {{
-        { EffectType::Throw,   "THROW",   juce::Colour (0xFFFF5A36), 1.0f, false },
-        { EffectType::Reverse, "REVERSE", juce::Colour (0xFF29B6F6), 0.8f, false },
-        { EffectType::Stutter, "STUTTER", juce::Colour (0xFFFFD54F), 1.0f, true  },
-        { EffectType::Tape,    "TAPE",    juce::Colour (0xFFF48FB1), 0.2f, false },
-        { EffectType::Demon,   "DEMON",   juce::Colour (0xFF9575CD), 1.0f, false },
-        { EffectType::Doubler, "DOUBLER", juce::Colour (0xFF6E737A), 0.5f, false }
+        { EffectType::Throw,   "THROW",   juce::Colour (0xFFFF5A36), 0.0f, false },
+        { EffectType::Reverse, "REVERSE", juce::Colour (0xFF29B6F6), 0.0f, false },
+        { EffectType::Stutter, "STUTTER", juce::Colour (0xFFFFD54F), 0.0f, true  },
+        { EffectType::Tape,    "TAPE",    juce::Colour (0xFFF48FB1), 0.0f, false },
+        { EffectType::Demon,   "DEMON",   juce::Colour (0xFF9575CD), 0.0f, false },
+        { EffectType::Doubler, "DOUBLER", juce::Colour (0xFF6E737A), 0.0f, false }
     }};
 
     enum class DragTarget { None, OutGain, CardMix };

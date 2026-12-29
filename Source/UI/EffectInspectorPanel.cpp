@@ -22,14 +22,34 @@ juce::String formatDivisionLabel (int idx)
 {
     switch (idx)
     {
-        case 0: return "1/1";
-        case 1: return "1/2";
-        case 2: return "1/4";
-        case 3: return "1/8";
-        case 4: return "1/16";
-        case 5: return "1/32";
+        case 0:  return "1/1";
+        case 1:  return "1/2";
+        case 2:  return "1/4";
+        case 3:  return "1/8";
+        case 4:  return "1/16";
+        case 5:  return "1/32";
         default: return "1/2";
     }
+}
+
+double divButtonToPrimaryValue (int divBtnIndex) noexcept
+{
+    switch (divBtnIndex)
+    {
+        case 0:  return 2.0; // 1/4
+        case 1:  return 3.0; // 1/8
+        case 2:  return 4.0; // 1/16
+        case 3:  return 5.0; // 1/32
+        default: return 1.0; // BUILD / fallback
+    }
+}
+
+int primaryValueToDivButton (double primaryVal) noexcept
+{
+    const int rounded = static_cast<int> (std::round (primaryVal));
+    if (rounded >= 2 && rounded <= 5)
+        return rounded - 2;
+    return -1;
 }
 } // namespace
 
@@ -168,6 +188,7 @@ void ArcKnobComponent::paint (juce::Graphics& g)
 
 void ArcKnobComponent::mouseDown (const juce::MouseEvent& e)
 {
+    if (! isEnabled()) return;
     dragStartY = e.position.y;
     dragStartVal = getNormalized();
     if (apvts != nullptr)
@@ -177,6 +198,7 @@ void ArcKnobComponent::mouseDown (const juce::MouseEvent& e)
 
 void ArcKnobComponent::mouseDrag (const juce::MouseEvent& e)
 {
+    if (! isEnabled()) return;
     const float deltaY = dragStartY - e.position.y;
     const float sensitivity = e.mods.isShiftDown() ? 1200.0f : 220.0f;
     setValueNormalized (dragStartVal + static_cast<double> (deltaY / sensitivity), true);
@@ -184,6 +206,7 @@ void ArcKnobComponent::mouseDrag (const juce::MouseEvent& e)
 
 void ArcKnobComponent::mouseDoubleClick (const juce::MouseEvent&)
 {
+    if (! isEnabled()) return;
     const double defNorm = (spec.maxVal > spec.minVal)
         ? (spec.defaultVal - spec.minVal) / (spec.maxVal - spec.minVal)
         : 0.0;
@@ -270,11 +293,21 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
         addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
+            const auto idx = static_cast<size_t> (activeEffect);
+            const auto& profile = profiles[idx];
+            auto& state = effectStates[idx];
+
             selectedDivIndex = i;
-            effectStates[static_cast<size_t> (activeEffect)].divIndex = i;
+            state.divIndex = i;
+
+            if (i < 4 && profile.primaryKnob.isDivisionIndex)
+            {
+                state.primaryValue = divButtonToPrimaryValue (i);
+                primaryKnob.bindParameter (profile.primaryKnob, state.primaryValue);
+            }
+
             updateDivButtonStyles();
 
-            const auto& profile = profiles[static_cast<size_t> (activeEffect)];
             if (apvts != nullptr)
                 if (auto* param = apvts->getParameter (profile.divParamId))
                     param->setValueNotifyingHost (static_cast<float> (i) / 4.0f);
@@ -441,7 +474,19 @@ void EffectInspectorPanel::bindKnobCallbacks()
 {
     primaryKnob.onValueChanged = [this] (double val)
     {
-        effectStates[static_cast<size_t> (activeEffect)].primaryValue = val;
+        const auto idx = static_cast<size_t> (activeEffect);
+        effectStates[idx].primaryValue = val;
+
+        if (profiles[idx].primaryKnob.isDivisionIndex)
+        {
+            const int mappedDiv = primaryValueToDivButton (val);
+            if (mappedDiv >= 0)
+            {
+                selectedDivIndex = mappedDiv;
+                effectStates[idx].divIndex = mappedDiv;
+                updateDivButtonStyles();
+            }
+        }
         notifyEffectChanged();
     };
 
@@ -642,6 +687,15 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         g.setColour (kTextMain);
         g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
         g.drawText (profile.title, 20, 74, 180, 32, juce::Justification::centredLeft);
+    }
+
+    if (! isEnabled())
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillRect (getLocalBounds());
+        g.setColour (kTextMuted);
+        g.setFont (juce::Font (juce::FontOptions (12.0f).withStyle ("Bold")));
+        g.drawText ("LOAD VOCAL TO ENABLE", getLocalBounds().removeFromBottom (36), juce::Justification::centred);
     }
 }
 
