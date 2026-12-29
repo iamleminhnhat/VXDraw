@@ -31,6 +31,18 @@ target_sources(VXDraw PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
     Source/PluginEditor.cpp
+    Source/Core/RegionStore.h
+    Source/Core/RegionStore.cpp
+    Source/DSP/PhoneEffect.h
+    Source/DSP/PhoneEffect.cpp
+    Source/DSP/StutterEffect.h
+    Source/DSP/StutterEffect.cpp
+    Source/DSP/ReverseEffect.h
+    Source/DSP/ReverseEffect.cpp
+    Source/DSP/ThrowEffect.h
+    Source/DSP/ThrowEffect.cpp
+    Source/UI/WaveformCanvas.h
+    Source/UI/WaveformCanvas.cpp
 )
 
 target_compile_definitions(VXDraw PUBLIC
