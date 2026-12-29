@@ -12,6 +12,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to Celemony ARA SDK")
+if(VXDRAW_ARA_SDK_DIR AND EXISTS "${VXDRAW_ARA_SDK_DIR}/ARA_API/ARAAudioFileChunks.h")
+  juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR}")
+  set(VXDRAW_BUILD_ARA ON)
+else()
+  set(VXDRAW_BUILD_ARA OFF)
+endif()
+
 juce_add_plugin(VXDraw
     COMPANY_NAME "MinhNhatAudio"
     IS_SYNTH FALSE
@@ -24,6 +32,7 @@ juce_add_plugin(VXDraw
     PLUGIN_CODE Vxdr
     FORMATS VST3 AU
     PRODUCT_NAME "VXDraw"
+    IS_ARA_EFFECT ${VXDRAW_BUILD_ARA}
 )
 
 target_sources(VXDraw PRIVATE
@@ -31,6 +40,8 @@ target_sources(VXDraw PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
     Source/PluginEditor.cpp
+    Source/ARA/VXDrawARADocumentController.h
+    Source/ARA/VXDrawARADocumentController.cpp
     Source/Core/RegionStore.h
     Source/Core/RegionStore.cpp
     Source/Core/VocalBuffer.h
@@ -51,6 +62,7 @@ target_compile_definitions(VXDraw PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    JucePlugin_Enable_ARA=$<BOOL:${VXDRAW_BUILD_ARA}>
 )
 
 target_link_libraries(VXDraw
