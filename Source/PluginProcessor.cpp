@@ -1,7 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 
 VXDrawAudioProcessor::VXDrawAudioProcessor()
     : AudioProcessor (BusesProperties()
@@ -17,6 +17,7 @@ void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 
+    vocalBuffer.prepare (currentSampleRate, 30.0);
     phoneEffect.prepare (currentSampleRate, samplesPerBlock);
     stutterEffect.prepare (currentSampleRate);
     reverseEffect.prepare (currentSampleRate);
@@ -42,16 +43,15 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     for (auto i = getTotalNumInputChannels(); i < numChannels; ++i)
         buffer.clear (i, 0, numSamples);
 
-    // Lay BPM va vi tri PPQ tu DAW
-    double beatPos = currentPlayheadBeat.load();
+    double beatPos = static_cast<double> (currentPlayheadBeat.load (std::memory_order_acquire));
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
         {
             if (pos->getBpm().hasValue())
-                currentBpm = *pos->getBpm();
+                currentBpm = std::max (1.0, *pos->getBpm());
             if (pos->getPpqPosition().hasValue())
-                beatPos = std::fmod (std::max (0.0, *pos->getPpqPosition()), (double) kLoopBeats);
+                beatPos = std::fmod (std::max (0.0, *pos->getPpqPosition()), static_cast<double> (kLoopBeats));
         }
     }
 
@@ -59,22 +59,24 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     auto* left  = buffer.getWritePointer (0);
     auto* right = numChannels > 1 ? buffer.getWritePointer (1) : left;
 
+    const bool bypassed = isPluginBypassed.load (std::memory_order_acquire);
+
     for (int i = 0; i < numSamples; ++i)
     {
-        const float curBeat = static_cast<float> (std::fmod (beatPos + i * beatsPerSample, (double) kLoopBeats));
+        const float curBeat = static_cast<float> (std::fmod (beatPos + i * beatsPerSample, static_cast<double> (kLoopBeats)));
         const float dryL = left[i];
         const float dryR = right[i];
 
-        // Cap nhat waveform cho UI
+        vocalBuffer.pushSample (dryL, dryR);
+
         const int wfIdx = std::clamp (static_cast<int> ((curBeat / kLoopBeats) * kWaveformPoints), 0, kWaveformPoints - 1);
         const float peak = std::max (std::abs (dryL), std::abs (dryR));
-        waveformPeaks[wfIdx] = std::max (peak, waveformPeaks[wfIdx] * 0.992f);
+        waveformPeaks[static_cast<size_t> (wfIdx)] = std::max (peak, waveformPeaks[static_cast<size_t> (wfIdx)] * 0.992f);
 
-        // Luon cap nhat buffer cho Stutter & Reverse de khong bi dut tieng khi bat dot ngot
         stutterEffect.pushSample (dryL, dryR);
         reverseEffect.pushSample (dryL, dryR);
 
-        const EffectType fx = isPluginBypassed.load() ? EffectType::None : regionStore.getEffectAt (curBeat);
+        const EffectType fx = bypassed ? EffectType::None : regionStore.getEffectAt (curBeat);
 
         float outL = dryL;
         float outR = dryR;
@@ -88,7 +90,8 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (numChannels > 1) right[i] = outR;
     }
 
-    currentPlayheadBeat.store (static_cast<float> (std::fmod (beatPos + numSamples * beatsPerSample, (double) kLoopBeats)));
+    const float nextBeat = static_cast<float> (std::fmod (beatPos + numSamples * beatsPerSample, static_cast<double> (kLoopBeats)));
+    currentPlayheadBeat.store (nextBeat, std::memory_order_release);
 }
 
 juce::AudioProcessorEditor* VXDrawAudioProcessor::createEditor()

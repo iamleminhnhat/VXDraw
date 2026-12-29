@@ -6,7 +6,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
 {
     recordedPeaksCache.fill (0.0f);
 
-    // Ket noi WaveformCanvas voi RegionStore va VocalBuffer
     canvas.loopBeats = VXDrawAudioProcessor::kLoopBeats;
     canvas.onRegionAdded = [this] (float start, float end, EffectType type)
     {
@@ -24,7 +23,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         return audioProcessor.getWaveform();
     };
-    canvas.hasRecordedVocal = [this]()
+    canvas.hasRecordedVocal = [this]() -> bool
     {
         return audioProcessor.getVocalBuffer().hasAudio();
     };
@@ -32,11 +31,11 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         return recordedPeaksCache;
     };
-    canvas.isRecordingVocal = [this]()
+    canvas.isRecordingVocal = [this]() -> bool
     {
         return audioProcessor.getVocalBuffer().isRecording();
     };
-    canvas.getPlayheadBeat = [this]()
+    canvas.getPlayheadBeat = [this]() -> float
     {
         return audioProcessor.getCurrentPlayheadBeat();
     };
@@ -55,7 +54,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     setupEffectBtn (reverseBtn, EffectType::Reverse, juce::Colour::fromString ("FFAB47BC"));
     setupEffectBtn (throwBtn,   EffectType::Throw,   juce::Colour::fromString ("FF66BB6A"));
 
-    // Nut REC (thu vocal noi bo)
     addAndMakeVisible (recBtn);
     recBtn.setClickingTogglesState (true);
     recBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF3A1D24"));
@@ -74,7 +72,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
         canvas.repaint();
     };
 
-    // Nut CLEAR (xoa vung to + xoa vocal da thu)
     addAndMakeVisible (clearBtn);
     clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
     clearBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
@@ -87,7 +84,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
         canvas.repaint();
     };
 
-    // Nut BYPASS
     addAndMakeVisible (bypassBtn);
     bypassBtn.setClickingTogglesState (true);
     bypassBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
@@ -108,7 +104,6 @@ void VXDrawAudioProcessorEditor::timerCallback()
     auto& vb = audioProcessor.getVocalBuffer();
     vb.copyPeaksTo (recordedPeaksCache);
 
-    // Dong bo trang thai nut REC neu buffer tu dung khi day
     const bool actualRec = vb.isRecording();
     if (recBtn.getToggleState() != actualRec)
         recBtn.setToggleState (actualRec, juce::dontSendNotification);

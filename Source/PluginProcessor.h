@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Core/RegionStore.h"
+#include "Core/VocalBuffer.h"
 #include "DSP/PhoneEffect.h"
 #include "DSP/StutterEffect.h"
 #include "DSP/ReverseEffect.h"
@@ -11,8 +12,8 @@
 class VXDrawAudioProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr float kLoopBeats     = 16.0f; // 4 bars (4/4)
-    static constexpr int kWaveformPoints  = 512;
+    static constexpr float kLoopBeats    = 16.0f;
+    static constexpr int kWaveformPoints = VocalBuffer::kPeakPoints;
 
     VXDrawAudioProcessor();
     ~VXDrawAudioProcessor() override;
@@ -40,22 +41,22 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // --- Giao tiep voi UI ---
     RegionStore& getRegionStore() { return regionStore; }
+    VocalBuffer& getVocalBuffer() { return vocalBuffer; }
     const std::array<float, kWaveformPoints>& getWaveform() const { return waveformPeaks; }
-    float getCurrentPlayheadBeat() const { return currentPlayheadBeat.load(); }
-    void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass); }
-    bool getBypassed() const { return isPluginBypassed.load(); }
+    float getCurrentPlayheadBeat() const { return currentPlayheadBeat.load (std::memory_order_acquire); }
+    void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass, std::memory_order_release); }
+    bool getBypassed() const { return isPluginBypassed.load (std::memory_order_acquire); }
 
 private:
     RegionStore regionStore;
+    VocalBuffer vocalBuffer;
     std::array<float, kWaveformPoints> waveformPeaks {};
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<bool> isPluginBypassed { false };
     double currentSampleRate = 44100.0;
     double currentBpm = 120.0;
 
-    // 4 module DSP doc lap
     PhoneEffect   phoneEffect;
     StutterEffect stutterEffect;
     ReverseEffect reverseEffect;
