@@ -1,6 +1,6 @@
-// StutterEffect.cpp
 #include "StutterEffect.h"
 #include <algorithm>
+#include <cmath>
 
 void StutterEffect::prepare (double sampleRate)
 {
@@ -20,7 +20,7 @@ void StutterEffect::setParameters (int divIdx, double rateV, double gatePct,
     rateVal   = static_cast<float> (rateV);
     gate      = std::clamp (static_cast<float> (gatePct) * 0.01f, 0.05f, 1.0f);
     jitter    = std::clamp (static_cast<float> (jitterPct) * 0.01f, 0.0f, 1.0f);
-    levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
+    levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) * 0.05f);
     bypassed  = isBypassed;
 }
 
