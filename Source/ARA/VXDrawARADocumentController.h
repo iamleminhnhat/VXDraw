@@ -26,6 +26,11 @@ public:
                         juce::ARAAudioSource* source,
                         const juce::String& clipName);
 
+    bool doRestoreObjectsFromStream (juce::ARAInputStream& input,
+                                     const juce::ARARestoreObjectsFilter* filter) override;
+    bool doStoreObjectsToStream (juce::ARAOutputStream& output,
+                                   const juce::ARAStoreObjectsFilter* filter) override;
+
 private:
     void extractAndPushAudio (juce::ARAAudioSource* audioSource,
                               VXDrawAudioProcessor* processor,

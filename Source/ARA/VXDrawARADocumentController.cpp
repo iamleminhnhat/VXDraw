@@ -17,6 +17,20 @@ void VXDrawARADocumentController::bindProcessor (VXDrawAudioProcessor* processor
         extractAndPushAudio (activeSource, boundProcessor, activeClipName);
 }
 
+bool VXDrawARADocumentController::doRestoreObjectsFromStream (juce::ARAInputStream& input,
+                                                              const juce::ARARestoreObjectsFilter* filter)
+{
+    juce::ignoreUnused (input, filter);
+    return false;
+}
+
+bool VXDrawARADocumentController::doStoreObjectsToStream (juce::ARAOutputStream& output,
+                                                            const juce::ARAStoreObjectsFilter* filter)
+{
+    juce::ignoreUnused (output, filter);
+    return false;
+}
+
 void VXDrawARADocumentController::extractAndPushAudio (juce::ARAAudioSource* audioSource,
                                                        VXDrawAudioProcessor* processor,
                                                        const juce::String& clipName)
