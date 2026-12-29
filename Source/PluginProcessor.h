@@ -12,7 +12,7 @@ class VXDrawAudioProcessor : public juce::AudioProcessor
 {
 public:
     static constexpr float kLoopBeats = 16.0f;
-
+    bool tryLoadFromAraTrack();
     VXDrawAudioProcessor();
     ~VXDrawAudioProcessor() override;
 
