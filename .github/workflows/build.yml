@@ -4,33 +4,67 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      enable_ara:
+        description: 'Build with ARA enabled (pin ARA_SDK ref compatible with JUCE 8.0.4)'
+        type: boolean
+        default: true
+      ara_ref:
+        description: 'ARA_SDK git tag/branch/SHA compatible with JUCE 8.0.4 (required if enable_ara=true)'
+        type: string
+        default: ''
 
 jobs:
   build-windows:
     name: Build VXDraw on windows-latest
     runs-on: windows-latest
 
+    env:
+      ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || true }}
+      ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || '' }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Checkout ARA SDK
+      - name: Resolve ARA build settings
+        id: ara_cfg
+        shell: pwsh
+        run: |
+          $enable = ("$env:ENABLE_ARA_BOOL" -eq 'true')
+          $ref = "$env:ARA_REF".Trim()
+          if ($enable -and [string]::IsNullOrWhiteSpace($ref)) {
+            Write-Error "Hướng A yêu cầu ara_ref (tag/SHA của Celemony/ARA_SDK tương thích JUCE 8.0.4) khi bật ARA."
+            exit 1
+          }
+          "enabled=$($enable.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "mode=$($enable ? 'ON' : 'OFF')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "ref=$ref" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Checkout ARA SDK (pinned for JUCE 8.0.4)
+        if: steps.ara_cfg.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           repository: Celemony/ARA_SDK
           path: third_party/ARA_SDK
+          ref: ${{ steps.ara_cfg.outputs.ref }}
           submodules: recursive
 
       - name: Verify ARA SDK layout
+        if: steps.ara_cfg.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $sdk = "${{ github.workspace }}/third_party/ARA_SDK"
-          Get-ChildItem $sdk -Depth 2 | Select-Object -ExpandProperty FullName
           $hasApi = Test-Path "$sdk/ARA_API"
           $hasLibDebug = Test-Path "$sdk/ARA_Library/Debug/ARADebug.h"
-          Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug"
+          $hasChanArr = Test-Path "$sdk/ARA_Library/Utilities/ARAChannelArrangement.cpp"
+          Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug | ARAChannelArrangement.cpp=$hasChanArr"
           if (-not ($hasApi -and $hasLibDebug)) {
             Write-Error "Missing ARA_API or ARA_Library/Debug/ARADebug.h in $sdk"
+            exit 1
+          }
+          if (-not $hasChanArr) {
+            Write-Error "ARA_SDK ref '${{ steps.ara_cfg.outputs.ref }}' không có ARAChannelArrangement.cpp (không khớp JUCE 8.0.4)."
             exit 1
           }
 
@@ -40,12 +74,19 @@ jobs:
           path: |
             build/_deps
             build/CMakeFiles
-          key: vxdraw-juce-win-ara-v5-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
+          key: vxdraw-juce-${{ runner.os }}-8.0.4-ara-${{ steps.ara_cfg.outputs.mode }}-${{ steps.ara_cfg.outputs.ref }}-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: |
-            vxdraw-juce-win-ara-v5-
+            vxdraw-juce-${{ runner.os }}-8.0.4-ara-${{ steps.ara_cfg.outputs.mode }}-${{ steps.ara_cfg.outputs.ref }}-
 
       - name: Configure CMake
-        run: cmake -B build -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
+        shell: pwsh
+        run: |
+          $mode = "${{ steps.ara_cfg.outputs.mode }}"
+          if ($mode -eq 'ON') {
+            cmake -B build -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
+          } else {
+            cmake -B build -DVXDRAW_ENABLE_ARA=OFF
+          }
 
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel
@@ -60,7 +101,7 @@ jobs:
           }
           $raw = Get-Content $manifest -Raw
           Write-Output $raw
-          if ($raw -notmatch "ARA") {
+          if ("${{ steps.ara_cfg.outputs.mode }}" -eq 'ON' -and $raw -notmatch "ARA") {
             Write-Warning "moduleinfo.json does not contain ARA metadata yet."
           }
 

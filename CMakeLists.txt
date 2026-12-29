@@ -4,6 +4,8 @@ project(VXDraw VERSION 1.0.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(VXDRAW_ENABLE_ARA "Enable ARA support when SDK is available" ON)
+
 include(FetchContent)
 FetchContent_Declare(
     JUCE
@@ -15,14 +17,17 @@ FetchContent_MakeAvailable(JUCE)
 set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to Celemony ARA SDK")
 file(TO_CMAKE_PATH "${VXDRAW_ARA_SDK_DIR}" VXDRAW_ARA_SDK_DIR_NORM)
 
-if(VXDRAW_ARA_SDK_DIR_NORM
+if(VXDRAW_ENABLE_ARA
+   AND VXDRAW_ARA_SDK_DIR_NORM
    AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API"
    AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_Library")
     juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR_NORM}")
     set(VXDRAW_BUILD_ARA ON)
 else()
     set(VXDRAW_BUILD_ARA OFF)
-    message(WARNING "VXDraw ARA SDK folders not found under: ${VXDRAW_ARA_SDK_DIR_NORM}")
+    if(VXDRAW_ENABLE_ARA)
+        message(WARNING "VXDraw ARA SDK folders not found under: ${VXDRAW_ARA_SDK_DIR_NORM}")
+    endif()
 endif()
 
 message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR_NORM}")
