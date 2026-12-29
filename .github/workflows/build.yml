@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-latest
 
     env:
-      ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || true }}
+      ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || false }}
       ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || '' }}
 
     steps:
