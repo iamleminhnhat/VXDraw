@@ -80,16 +80,6 @@ private:
     float outGainDb = 0.0f;
     int cardScrollOffset = 0;
 
-    std::array<double, 7> lastInspectorLevelsDb {
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN()
-    };
-
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> undoStack;
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> redoStack;
 
@@ -98,7 +88,8 @@ private:
     juce::Rectangle<int> clearRect, undoRect, redoRect, playRect, loopRect, toDawRect, snapRect, shapeRect;
     juce::Rectangle<int> cardScrollRightRect;
 
-    std::array<EffectCardModel, 6> effectCards {{
+    std::array<EffectCardModel, 7> effectCards {{
+        { EffectType::Phone,   "PHONE",   juce::Colour (0xFFFF8A00), 0.0f, false },
         { EffectType::Throw,   "THROW",   juce::Colour (0xFFFF5A36), 0.0f, false },
         { EffectType::Reverse, "REVERSE", juce::Colour (0xFF29B6F6), 0.0f, false },
         { EffectType::Stutter, "STUTTER", juce::Colour (0xFFFFD54F), 0.0f, true  },

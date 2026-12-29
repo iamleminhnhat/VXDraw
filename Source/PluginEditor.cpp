@@ -12,6 +12,7 @@ vxdraw::EffectType VXDrawAudioProcessorEditor::toInspectorEffect (EffectType typ
 {
     switch (type)
     {
+        case EffectType::Phone:   return vxdraw::EffectType::Phone;
         case EffectType::Throw:   return vxdraw::EffectType::Throw;
         case EffectType::Reverse: return vxdraw::EffectType::Reverse;
         case EffectType::Stutter: return vxdraw::EffectType::Stutter;
@@ -26,13 +27,14 @@ EffectType VXDrawAudioProcessorEditor::fromInspectorEffect (vxdraw::EffectType t
 {
     switch (type)
     {
+        case vxdraw::EffectType::Phone:   return EffectType::Phone;
         case vxdraw::EffectType::Throw:   return EffectType::Throw;
         case vxdraw::EffectType::Reverse: return EffectType::Reverse;
         case vxdraw::EffectType::Stutter: return EffectType::Stutter;
         case vxdraw::EffectType::Tape:    return EffectType::Tape;
         case vxdraw::EffectType::Demon:   return EffectType::Demon;
         case vxdraw::EffectType::Doubler: return EffectType::Doubler;
-        default:                          return EffectType::Stutter;
+        default:                          return EffectType::Phone;
     }
 }
 
@@ -42,17 +44,7 @@ juce::Colour VXDrawAudioProcessorEditor::colorForEffect (EffectType type) const 
         if (card.type == type)
             return card.accent;
 
-    switch (type)
-    {
-        case EffectType::Throw:   return juce::Colour (0xFFFF5A36);
-        case EffectType::Reverse: return juce::Colour (0xFF29B6F6);
-        case EffectType::Stutter: return juce::Colour (0xFFFFD54F);
-        case EffectType::Tape:    return juce::Colour (0xFFF48FB1);
-        case EffectType::Demon:   return juce::Colour (0xFF9575CD);
-        case EffectType::Doubler: return juce::Colour (0xFF6E737A);
-        case EffectType::Phone:   return juce::Colour (0xFFFF8A00);
-        default:                  return juce::Colour (0xFFFFD54F);
-    }
+    return juce::Colour (0xFFFFD54F);
 }
 
 juce::String VXDrawAudioProcessorEditor::nameForEffect (EffectType type) const noexcept
@@ -61,17 +53,7 @@ juce::String VXDrawAudioProcessorEditor::nameForEffect (EffectType type) const n
         if (card.type == type)
             return card.label;
 
-    switch (type)
-    {
-        case EffectType::Phone:   return "PHONE";
-        case EffectType::Throw:   return "THROW";
-        case EffectType::Reverse: return "REVERSE";
-        case EffectType::Stutter: return "STUTTER";
-        case EffectType::Tape:    return "TAPE";
-        case EffectType::Demon:   return "DEMON";
-        case EffectType::Doubler: return "DOUBLER";
-        default:                  return {};
-    }
+    return {};
 }
 
 VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
@@ -142,31 +124,12 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     addAndMakeVisible (canvas);
     addAndMakeVisible (effectInspector);
 
+    // Tách hoàn toàn LEVEL (dB của effect) khỏi MIX (card/region).
+    // Không bao giờ ghi đè RegionStore::setEffectMix hoặc card.mix từ snap.bottomValues[2].
     effectInspector.onEffectChanged = [this] (vxdraw::EffectType fx,
                                               const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
     {
-        const auto idx = static_cast<size_t> (fx);
-        const auto coreType = fromInspectorEffect (fx);
-
-        if (std::isnan (lastInspectorLevelsDb[idx]))
-        {
-            lastInspectorLevelsDb[idx] = snap.bottomValues[2];
-        }
-        else if (std::abs (snap.bottomValues[2] - lastInspectorLevelsDb[idx]) > 1e-4)
-        {
-            lastInspectorLevelsDb[idx] = snap.bottomValues[2];
-            if (audioProcessor.getVocalBuffer().hasAudio())
-            {
-                const float levelNorm = juce::jlimit (0.0f, 1.0f,
-                                                      static_cast<float> ((snap.bottomValues[2] + 24.0) / 36.0));
-                audioProcessor.getRegionStore().setEffectMix (coreType, levelNorm);
-                audioProcessor.getRegionStore().applyMixToRegionsOfType (coreType, levelNorm);
-                for (auto& card : effectCards)
-                    if (card.type == coreType)
-                        card.mix = levelNorm;
-            }
-        }
-
+        audioProcessor.setEffectInspectorState (fx, snap);
         repaint();
     };
 
@@ -176,7 +139,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
 
     selectEffect (toInspectorEffect (selectedEffect));
 
-    setSize (1140, 680);
+    setSize (1200, 680);
     syncScrollBarRange();
     refreshVisiblePeaks();
     updateLockState();
@@ -452,6 +415,7 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     {
         const auto& card = effectCards[static_cast<size_t> (i)];
         const bool isSelected = (card.type == selectedEffect);
+        const bool bypassed = audioProcessor.getEffectInspectorState (toInspectorEffect (card.type)).bypassed;
 
         g.setColour (juce::Colour (0xFF1A1B1F));
         g.fillRoundedRectangle (card.bounds.toFloat(), 10.0f);
@@ -464,19 +428,20 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
 
         g.setColour (juce::Colours::white.withAlpha (hasVocal ? 1.0f : 0.45f));
         g.setFont (juce::FontOptions (11.0f).withStyle ("Bold"));
-        g.drawText (card.label, card.bounds.getX() + 12, card.bounds.getY() + 10, 90, 16, juce::Justification::centredLeft);
+        g.drawText (card.label, card.bounds.getX() + 10, card.bounds.getY() + 10, 86, 16, juce::Justification::centredLeft);
 
-        g.setColour (card.accent.withAlpha (hasVocal ? 1.0f : 0.35f));
-        g.fillEllipse (static_cast<float> (card.bounds.getRight() - 26), static_cast<float> (card.bounds.getY() + 12), 11.0f, 11.0f);
+        g.setColour (card.accent.withAlpha (hasVocal && ! bypassed ? 1.0f : 0.35f));
+        g.fillEllipse (static_cast<float> (card.bounds.getRight() - 22), static_cast<float> (card.bounds.getY() + 12), 10.0f, 10.0f);
 
-        g.setColour (juce::Colour (0xFF8C929A));
-        g.setFont (juce::FontOptions (9.5f));
+        g.setColour (bypassed ? juce::Colour (0xFFFF7B88) : juce::Colour (0xFF8C929A));
+        g.setFont (juce::FontOptions (9.0f));
         const juce::String statusText = ! hasVocal ? "DISABLED"
-                                     : (count == 0 ? "OFF" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS")));
-        g.drawText (statusText, card.bounds.getX() + 12, card.bounds.getY() + 25, 90, 14, juce::Justification::centredLeft);
+                                     : (bypassed ? "BYPASSED"
+                                     : (count == 0 ? "OFF" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS"))));
+        g.drawText (statusText, card.bounds.getX() + 10, card.bounds.getY() + 25, 86, 14, juce::Justification::centredLeft);
 
         drawMiniArcDial (g, card.mixKnobBounds.toFloat(), hasVocal ? card.mix : 0.0f,
-                         card.accent.withAlpha (hasVocal ? 1.0f : 0.35f),
+                         card.accent.withAlpha (hasVocal && ! bypassed ? 1.0f : 0.35f),
                          juce::String (static_cast<int> (std::round ((hasVocal ? card.mix : 0.0f) * 100.0f))) + "%",
                          "MIX");
     }
@@ -520,13 +485,14 @@ void VXDrawAudioProcessorEditor::resized()
     workArea.removeFromBottom (6);
     canvas.setBounds (workArea);
 
-    const int gap = 8;
-    const int cardW = (cardsArea.getWidth() - gap * 5) / 6;
-    for (int i = 0; i < 6; ++i)
+    const int numCards = static_cast<int> (effectCards.size());
+    const int gap = 6;
+    const int cardW = (cardsArea.getWidth() - gap * (numCards - 1)) / numCards;
+    for (int i = 0; i < numCards; ++i)
     {
         auto b = juce::Rectangle<int> (cardsArea.getX() + i * (cardW + gap), cardsArea.getY(), cardW, cardsH);
         effectCards[static_cast<size_t> (i)].bounds = b;
-        effectCards[static_cast<size_t> (i)].mixKnobBounds = b.withTrimmedTop (42).reduced (8, 4);
+        effectCards[static_cast<size_t> (i)].mixKnobBounds = b.withTrimmedTop (42).reduced (6, 4);
     }
     cardScrollRightRect = { cardsArea.getRight() - 28, cardsArea.getCentreY() - 16, 24, 32 };
 }

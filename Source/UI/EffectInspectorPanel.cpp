@@ -13,6 +13,8 @@ const juce::Colour kBtnSurface    { 0xff1e2024 };
 const juce::Colour kBtnBorder     { 0xff2b2e34 };
 const juce::Colour kGoldTint      { 0xff3b3520 };
 const juce::Colour kGoldText      { 0xffe5c85c };
+const juce::Colour kBypassTint    { 0xff3a1f24 };
+const juce::Colour kBypassText    { 0xffff7b88 };
 const juce::Colour kCoralArc      { 0xffff5a36 };
 const juce::Colour kTrackArc      { 0xff282a30 };
 const juce::Colour kTextMain      { 0xfff3f4f6 };
@@ -287,6 +289,23 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
         notifyEffectChanged();
     };
 
+    addAndMakeVisible (bypassBtn);
+    bypassBtn.setClickingTogglesState (true);
+    bypassBtn.onClick = [this]
+    {
+        const bool bypassed = bypassBtn.getToggleState();
+        effectStates[static_cast<size_t> (activeEffect)].bypassed = bypassed;
+
+        const auto& profile = profiles[static_cast<size_t> (activeEffect)];
+        if (apvts != nullptr)
+            if (auto* param = apvts->getParameter (profile.bypassParamId))
+                param->setValueNotifyingHost (bypassed ? 1.0f : 0.0f);
+
+        bypassBtn.setColour (juce::TextButton::buttonColourId, bypassed ? kBypassTint : kBtnSurface);
+        bypassBtn.setColour (juce::TextButton::textColourOffId, bypassed ? kBypassText : kTextMain);
+        notifyEffectChanged();
+    };
+
     for (int i = 0; i < 5; ++i)
     {
         auto& btn = divButtons[static_cast<size_t> (i)];
@@ -349,7 +368,7 @@ void EffectInspectorPanel::buildProfiles()
 {
     profiles[0] = {
         EffectType::Phone, "PHONE",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "phone_div", "phone_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "phone_div", "phone_wet_solo", "phone_bypass",
         { "phone_band", "BANDWIDTH", 0.0, 100.0, 50.0, 1.0, "%" },
         {
             EffectKnobSpec { "phone_drive", "DRIVE", 0.0, 24.0, 6.0, 0.5, " dB", false, true },
@@ -364,7 +383,7 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[1] = {
         EffectType::Stutter, "STUTTER",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "stutter_div", "stutter_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "stutter_div", "stutter_wet_solo", "stutter_bypass",
         { "stutter_rate", "RATE", 0.0, 5.0, 1.0, 1.0, "", false, false, true },
         {
             EffectKnobSpec { "stutter_gate",   "GATE",   0.0, 100.0, 60.0, 1.0, "%" },
@@ -379,7 +398,7 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[2] = {
         EffectType::Reverse, "REVERSE",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "reverse_div", "reverse_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "reverse_div", "reverse_wet_solo", "reverse_bypass",
         { "reverse_length", "LENGTH", 0.0, 5.0, 1.0, 1.0, "", false, false, true },
         {
             EffectKnobSpec { "reverse_fade",  "FADE",  0.0, 100.0, 35.0, 1.0, "%" },
@@ -394,10 +413,10 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[3] = {
         EffectType::Throw, "THROW",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "throw_div", "throw_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "throw_div", "throw_wet_solo", "throw_bypass",
         { "throw_length", "LENGTH", 0.0, 5.0, 1.0, 1.0, "", false, false, true },
         {
-            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "", false, false },
+            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "%", false, false },
             EffectKnobSpec { "throw_rise",    "RISE",    -12.0, 24.0, 12.0, 0.5, " dB", false, true },
             EffectKnobSpec { "throw_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
@@ -409,7 +428,7 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[4] = {
         EffectType::Tape, "TAPE",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "tape_div", "tape_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "tape_div", "tape_wet_solo", "tape_bypass",
         { "tape_sat", "SATURATION", 0.0, 100.0, 45.0, 1.0, "%" },
         {
             EffectKnobSpec { "tape_flutter", "FLUTTER", 0.0, 100.0, 25.0, 1.0, "%" },
@@ -424,7 +443,7 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[5] = {
         EffectType::Demon, "DEMON",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "demon_div", "demon_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "demon_div", "demon_wet_solo", "demon_bypass",
         { "demon_shift", "FORMANT", -12.0, 12.0, -5.0, 0.5, " st", false, true },
         {
             EffectKnobSpec { "demon_growl", "GROWL", 0.0, 100.0, 50.0, 1.0, "%" },
@@ -439,7 +458,7 @@ void EffectInspectorPanel::buildProfiles()
 
     profiles[6] = {
         EffectType::Doubler, "DOUBLER",
-        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "doubler_div", "doubler_wet_solo",
+        { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "doubler_div", "doubler_wet_solo", "doubler_bypass",
         { "doubler_width", "WIDTH", 0.0, 100.0, 65.0, 1.0, "%" },
         {
             EffectKnobSpec { "doubler_detune", "DETUNE", 0.0, 50.0, 12.0, 0.5, " ct" },
@@ -466,6 +485,7 @@ void EffectInspectorPanel::initDefaultStates()
             p.bottomKnobs[2].defaultVal
         };
         effectStates[i].wetSolo = false;
+        effectStates[i].bypassed = false;
         effectStates[i].activePresetName.clear();
     }
 }
@@ -534,6 +554,7 @@ void EffectInspectorPanel::switchTab (TopTab tab)
     const bool isMore = (currentTab == TopTab::More);
 
     wetSoloBtn.setVisible (isEdit);
+    bypassBtn.setVisible (isEdit);
     for (auto& b : divButtons) b.setVisible (isEdit);
     primaryKnob.setVisible (isEdit);
     minusBtn.setVisible (isEdit);
@@ -579,6 +600,15 @@ void EffectInspectorPanel::syncFromState()
     state.wetSolo = solo;
     wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
     stylePillButton (wetSoloBtn, solo, false);
+
+    bool bypassed = state.bypassed;
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (profile.bypassParamId))
+            bypassed = param->getValue() >= 0.5f;
+    state.bypassed = bypassed;
+    bypassBtn.setToggleState (bypassed, juce::dontSendNotification);
+    bypassBtn.setColour (juce::TextButton::buttonColourId, bypassed ? kBypassTint : kBtnSurface);
+    bypassBtn.setColour (juce::TextButton::textColourOffId, bypassed ? kBypassText : kTextMain);
 
     selectedDivIndex = juce::jlimit (0, 4, state.divIndex);
     if (apvts != nullptr)
@@ -646,6 +676,7 @@ void EffectInspectorPanel::resetCurrentEffect()
         profile.bottomKnobs[2].defaultVal
     };
     state.wetSolo = false;
+    state.bypassed = false;
     state.activePresetName.clear();
 
     auto setDefault = [this] (const EffectKnobSpec& spec)
@@ -686,7 +717,7 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
         g.setColour (kTextMain);
         g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
-        g.drawText (profile.title, 20, 74, 180, 32, juce::Justification::centredLeft);
+        g.drawText (profile.title, 20, 74, 140, 32, juce::Justification::centredLeft);
     }
 
     if (! isEnabled())
@@ -729,7 +760,9 @@ void EffectInspectorPanel::resized()
     }
 
     auto headerRow = area.removeFromTop (36);
-    wetSoloBtn.setBounds (headerRow.removeFromRight (120));
+    bypassBtn.setBounds  (headerRow.removeFromRight (84));
+    headerRow.removeFromRight (6);
+    wetSoloBtn.setBounds (headerRow.removeFromRight (96));
 
     area.removeFromTop (12);
 

@@ -24,6 +24,10 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
+    void setEffectInspectorState (vxdraw::EffectType fx,
+    const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap);
+    vxdraw::EffectInspectorPanel::EffectStateSnapshot getEffectInspectorState (vxdraw::EffectType fx) const noexcept;
+
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
@@ -63,12 +67,15 @@ private:
 
     RegionStore regionStore;
     VocalBuffer vocalBuffer;
-
+    
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<bool> isPluginBypassed { false };
     std::atomic<bool> isWetSolo { false };
     std::atomic<float> outputGainDb { 0.0f };
+
+    mutable juce::CriticalSection inspectorStateLock;
+    std::array<vxdraw::EffectInspectorPanel::EffectStateSnapshot, 7> inspectorStates {};
 
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;

@@ -274,3 +274,18 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new VXDrawAudioProcessor();
 }
+
+void VXDrawAudioProcessor::setEffectInspectorState (
+    vxdraw::EffectType fx,
+    const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
+{
+    const juce::ScopedLock sl (inspectorStateLock);
+    inspectorStates[static_cast<size_t> (fx)] = snap;
+}
+
+vxdraw::EffectInspectorPanel::EffectStateSnapshot VXDrawAudioProcessor::getEffectInspectorState (
+    vxdraw::EffectType fx) const noexcept
+{
+    const juce::ScopedLock sl (inspectorStateLock);
+    return inspectorStates[static_cast<size_t> (fx)];
+}
