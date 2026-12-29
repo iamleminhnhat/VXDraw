@@ -5,35 +5,18 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(VXDRAW_ENABLE_ARA "Enable ARA support for VXDrawARA" ON)
-set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to ARA SDK")
+set(VXDRAW_ARA_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ARA_SDK" CACHE PATH "Path to ARA SDK")
 
-# 1. Nạp JUCE trước mọi target/macro của JUCE
-# Nếu dùng FetchContent (khuyên dùng cho CI khi cache build/_deps):
-include(FetchContent)
-if(NOT TARGET juce::juce_audio_utils)
-    if(EXISTS "${CMAKE_BINARY_DIR}/_deps/juce-src/CMakeLists.txt")
-        add_subdirectory("${CMAKE_BINARY_DIR}/_deps/juce-src" "${CMAKE_BINARY_DIR}/_deps/juce-build")
-    else()
-        FetchContent_Declare(
-            juce
-            GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-            GIT_TAG 8.0.4
-            GIT_SHALLOW TRUE
-        )
-        FetchContent_MakeAvailable(juce)
-    endif()
-endif()
-
-# Nếu runner đã cài sẵn JUCE CONFIG thì dùng find_package thay cho khối FetchContent ở trên:
+# Giữ khối nạp JUCE của bạn ở đây (find_package hoặc FetchContent_MakeAvailable)
+# Ví dụ:
 # find_package(JUCE CONFIG REQUIRED)
 
-set(VXDRAW_ARA_SDK_PATH "${VXDRAW_ARA_SDK_DIR}")
-if(VXDRAW_ARA_SDK_PATH STREQUAL "" AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/ARA_SDK")
-    set(VXDRAW_ARA_SDK_PATH "${CMAKE_SOURCE_DIR}/third_party/ARA_SDK")
-endif()
-
-if(VXDRAW_ENABLE_ARA AND EXISTS "${VXDRAW_ARA_SDK_PATH}/ARA_API")
-    juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_PATH}")
+set(VXDRAW_HAS_LOCAL_ARA_SDK FALSE)
+if(VXDRAW_ENABLE_ARA
+   AND EXISTS "${VXDRAW_ARA_SDK_DIR}/ARA_API/ARAInterface.h"
+   AND EXISTS "${VXDRAW_ARA_SDK_DIR}/ARA_Library/Utilities/ARAAudioReader.h")
+    set(VXDRAW_HAS_LOCAL_ARA_SDK TRUE)
+    juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR}")
 endif()
 
 set(VXDRAW_CORE_SOURCES
@@ -73,7 +56,7 @@ function(vxdraw_configure_common target_name)
     )
 endfunction()
 
-# 2. Bản FX (non-ARA): dùng cho REAPER Track FX / bypass / pass-through
+# 1. Bản FX (non-ARA): Track FX / pass-through trên REAPER
 juce_add_plugin(VXDrawFX
     COMPANY_NAME "MinhNhatAudio"
     IS_SYNTH FALSE
@@ -91,8 +74,8 @@ juce_add_plugin(VXDrawFX
 vxdraw_configure_common(VXDrawFX)
 target_compile_definitions(VXDrawFX PRIVATE JucePlugin_Enable_ARA=0)
 
-# 3. Bản ARA: chỉ bật khi VXDRAW_ENABLE_ARA ON và có ARA SDK hợp lệ
-if(VXDRAW_ENABLE_ARA AND EXISTS "${VXDRAW_ARA_SDK_PATH}/ARA_API")
+# 2. Bản ARA: dùng third_party/ARA_SDK cục bộ
+if(VXDRAW_HAS_LOCAL_ARA_SDK)
     juce_add_plugin(VXDrawARA
         COMPANY_NAME "MinhNhatAudio"
         IS_SYNTH FALSE
@@ -108,6 +91,12 @@ if(VXDRAW_ENABLE_ARA AND EXISTS "${VXDRAW_ARA_SDK_PATH}/ARA_API")
         PRODUCT_NAME "VXDraw ARA"
     )
     vxdraw_configure_common(VXDrawARA)
+
+    target_include_directories(VXDrawARA PRIVATE
+        "${VXDRAW_ARA_SDK_DIR}"
+        "${VXDRAW_ARA_SDK_DIR}/ARA_API"
+        "${VXDRAW_ARA_SDK_DIR}/ARA_Library"
+    )
     target_compile_definitions(VXDrawARA PRIVATE
         JucePlugin_Enable_ARA=1
         JUCE_ARA=1
