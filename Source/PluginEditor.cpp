@@ -16,6 +16,10 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         audioProcessor.getRegionStore().add (start, end, type, canvas.loopBeats);
     };
+    canvas.onRegionResized = [this] (int index, float newStart, float newEnd)
+    {
+        audioProcessor.getRegionStore().updateBounds (index, newStart, newEnd, canvas.loopBeats);
+    };
     canvas.onRegionRemoved = [this] (float beat)
     {
         audioProcessor.getRegionStore().removeAt (beat);

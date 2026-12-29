@@ -59,6 +59,59 @@ juce::String WaveformCanvas::nameFor (EffectType t)
     }
 }
 
+int WaveformCanvas::hitTestRegionEdge (float x, bool& isLeftEdge) const
+{
+    if (! getRegions)
+        return -1;
+
+    const auto& regs = getRegions();
+    int bestIdx = -1;
+    float bestDist = kEdgeHitPx;
+
+    for (int i = 0; i < RegionStore::kMaxRegions; ++i)
+    {
+        const auto& r = regs[static_cast<size_t> (i)];
+        if (! r.active)
+            continue;
+
+        const float x1 = beatToX (r.startBeat);
+        const float x2 = beatToX (r.endBeat);
+
+        const float dLeft  = std::abs (x - x1);
+        const float dRight = std::abs (x - x2);
+
+        if (dLeft <= bestDist && dLeft <= dRight)
+        {
+            bestDist = dLeft;
+            bestIdx = i;
+            isLeftEdge = true;
+        }
+        else if (dRight <= bestDist)
+        {
+            bestDist = dRight;
+            bestIdx = i;
+            isLeftEdge = false;
+        }
+    }
+
+    return bestIdx;
+}
+
+void WaveformCanvas::updateCursorForPos (float x)
+{
+    if (! hasLoadedVocal || ! hasLoadedVocal())
+    {
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+        return;
+    }
+
+    bool isLeft = false;
+    if (hitTestRegionEdge (x, isLeft) >= 0)
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    else
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+}
+
 void WaveformCanvas::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
@@ -102,8 +155,10 @@ void WaveformCanvas::paint (juce::Graphics& g)
 
     if (unlocked && getRegions)
     {
-        for (const auto& r : getRegions())
+        const auto& regs = getRegions();
+        for (int i = 0; i < RegionStore::kMaxRegions; ++i)
         {
+            const auto& r = regs[static_cast<size_t> (i)];
             if (! r.active) continue;
             if (r.endBeat < startBeatView || r.startBeat > endBeatView) continue;
 
@@ -113,10 +168,18 @@ void WaveformCanvas::paint (juce::Graphics& g)
                                                std::max (4.0f, std::abs (x2 - x1)),
                                                std::max (1.0f, area.getHeight() - 4.0f));
             const auto col = colourFor (r.type);
-            g.setColour (col.withAlpha (0.30f));
+            const bool isResizingThis = (i == activeRegionIndex
+                                         && (dragMode == DragMode::ResizingLeft || dragMode == DragMode::ResizingRight));
+
+            g.setColour (col.withAlpha (isResizingThis ? 0.45f : 0.30f));
             g.fillRoundedRectangle (rect, 4.0f);
-            g.setColour (col.withAlpha (0.85f));
-            g.drawRoundedRectangle (rect, 4.0f, 1.5f);
+            g.setColour (col.withAlpha (isResizingThis ? 1.0f : 0.85f));
+            g.drawRoundedRectangle (rect, 4.0f, isResizingThis ? 2.5f : 1.5f);
+
+            // Tay nam resize ben trai va ben phai
+            g.setColour (col);
+            g.fillRect (rect.getX() - 1.5f, rect.getCentreY() - 12.0f, 3.0f, 24.0f);
+            g.fillRect (rect.getRight() - 1.5f, rect.getCentreY() - 12.0f, 3.0f, 24.0f);
 
             const auto label = nameFor (r.type);
             if (label.isNotEmpty())
@@ -127,13 +190,13 @@ void WaveformCanvas::paint (juce::Graphics& g)
         }
     }
 
-    if (dragging && unlocked)
+    if (dragging && dragMode == DragMode::Creating && unlocked)
     {
         const float x1 = beatToX (std::min (startBeat, endBeat));
         const float x2 = beatToX (std::max (startBeat, endBeat));
         g.setColour (colourFor (activeTool).withAlpha (0.45f));
         g.fillRoundedRectangle (x1, 2.0f, std::max (2.0f, x2 - x1),
-                                std::max (1.0f, area.getHeight() - 4.0f), 4.0f);
+                                std.max (1.0f, area.getHeight() - 4.0f), 4.0f);
     }
 
     if (unlocked && getPlayheadBeat)
@@ -165,36 +228,97 @@ void WaveformCanvas::paint (juce::Graphics& g)
     }
 }
 
+void WaveformCanvas::mouseMove (const juce::MouseEvent& e)
+{
+    updateCursorForPos (static_cast<float> (e.x));
+}
+
 void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
 {
     if (! hasLoadedVocal || ! hasLoadedVocal())
         return;
 
-    const float beat = xToBeat (static_cast<float> (e.x));
+    const float x = static_cast<float> (e.x);
+    const float beat = xToBeat (x);
+
     if (e.mods.isRightButtonDown())
     {
         if (onRegionRemoved) onRegionRemoved (beat);
+        dragMode = DragMode::None;
+        dragging = false;
+        activeRegionIndex = -1;
         repaint();
         return;
     }
 
+    bool isLeftEdge = false;
+    const int hitIdx = hitTestRegionEdge (x, isLeftEdge);
+    if (hitIdx >= 0 && getRegions)
+    {
+        const auto& r = getRegions()[static_cast<size_t> (hitIdx)];
+        activeRegionIndex = hitIdx;
+        dragging = true;
+
+        if (isLeftEdge)
+        {
+            dragMode = DragMode::ResizingLeft;
+            resizeFixedBeat = r.endBeat;
+        }
+        else
+        {
+            dragMode = DragMode::ResizingRight;
+            resizeFixedBeat = r.startBeat;
+        }
+
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+        repaint();
+        return;
+    }
+
+    dragMode = DragMode::Creating;
     dragging = true;
+    activeRegionIndex = -1;
     startBeat = beat;
     endBeat = beat;
 }
 
 void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! dragging) return;
-    endBeat = xToBeat (static_cast<float> (e.x));
+    if (! dragging || dragMode == DragMode::None)
+        return;
+
+    const float beat = xToBeat (static_cast<float> (e.x));
+    const float maxBeats = safeLoopBeats();
+
+    if (dragMode == DragMode::Creating)
+    {
+        endBeat = beat;
+    }
+    else if (dragMode == DragMode::ResizingLeft && activeRegionIndex >= 0)
+    {
+        const float newStart = juce::jlimit (0.0f, resizeFixedBeat - kMinRegionBeats, beat);
+        if (onRegionResized)
+            onRegionResized (activeRegionIndex, newStart, resizeFixedBeat);
+    }
+    else if (dragMode == DragMode::ResizingRight && activeRegionIndex >= 0)
+    {
+        const float newEnd = juce::jlimit (resizeFixedBeat + kMinRegionBeats, maxBeats, beat);
+        if (onRegionResized)
+            onRegionResized (activeRegionIndex, resizeFixedBeat, newEnd);
+    }
+
     repaint();
 }
 
-void WaveformCanvas::mouseUp (const juce::MouseEvent&)
+void WaveformCanvas::mouseUp (const juce::MouseEvent& e)
 {
-    if (! dragging) return;
+    if (dragMode == DragMode::Creating && onRegionAdded)
+        onRegionAdded (startBeat, endBeat, activeTool);
+
     dragging = false;
-    if (onRegionAdded) onRegionAdded (startBeat, endBeat, activeTool);
+    dragMode = DragMode::None;
+    activeRegionIndex = -1;
+    updateCursorForPos (static_cast<float> (e.x));
     repaint();
 }
 

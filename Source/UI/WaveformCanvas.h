@@ -10,6 +10,8 @@ class WaveformCanvas : public juce::Component,
 {
 public:
     static constexpr int kPoints = VocalBuffer::kPeakPoints;
+    static constexpr float kEdgeHitPx = 8.0f;
+    static constexpr float kMinRegionBeats = RegionStore::kMinDurationBeats;
 
     float loopBeats     = 16.0f;
     float viewStartBeat = 0.0f;
@@ -18,6 +20,7 @@ public:
 
     std::function<void(float, float, EffectType)> onRegionAdded;
     std::function<void(float)> onRegionRemoved;
+    std::function<void(int regionIndex, float newStartBeat, float newEndBeat)> onRegionResized;
     std::function<void(const juce::File&)> onFileDropped;
     std::function<void(float newStartBeat, float newViewBeats)> onViewportChanged;
 
@@ -27,6 +30,7 @@ public:
     std::function<float()> getPlayheadBeat;
 
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
@@ -36,15 +40,23 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
-    bool dragging = false;
+    enum class DragMode { None, Creating, ResizingLeft, ResizingRight };
+
+    DragMode dragMode = DragMode::None;
+    int activeRegionIndex = -1;
     float startBeat = 0.0f;
     float endBeat = 0.0f;
+    float resizeFixedBeat = 0.0f;
 
     float safeLoopBeats() const;
     float safeViewSpan() const;
     float safeViewStart() const;
     float xToBeat (float x) const;
     float beatToX (float beat) const;
+
+    int hitTestRegionEdge (float x, bool& isLeftEdge) const;
+    void updateCursorForPos (float x);
+
     static juce::Colour colourFor (EffectType t);
     static juce::String nameFor (EffectType t);
 };
