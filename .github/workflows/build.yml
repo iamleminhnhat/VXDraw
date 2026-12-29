@@ -1,9 +1,16 @@
-name: Build VXDraw VST3
+name: Build VXDraw
 
 on:
   push:
+    branches: [ main, develop ]
+  pull_request:
     branches: [ main ]
-  workflow_dispatch: {}
+  workflow_dispatch:
+
+env:
+  SCCACHE_DIR: ${{ runner.temp }}/sccache
+  CMAKE_BUILD_PARALLEL_LEVEL: "4"
+  JUCE_VERSION_TAG: "8.0.4"
 
 jobs:
   build-windows:
@@ -14,26 +21,89 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache JUCE FetchContent
+      - name: Restore JUCE & FetchContent deps cache
+        id: cache-deps
         uses: actions/cache@v4
         with:
           path: build/_deps
-          key: vxdraw-juce-deps-${{ runner.os }}-8.0.4-${{ hashFiles('CMakeLists.txt') }}
+          key: vxdraw-juce-deps-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: |
-            vxdraw-juce-deps-${{ runner.os }}-8.0.4-
+            vxdraw-juce-deps-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-
+            vxdraw-juce-deps-${{ runner.os }}-
 
-      - name: Configure CMake
+      - name: Restore sccache
+        id: cache-sccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: vxdraw-sccache-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            vxdraw-sccache-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-${{ github.ref_name }}-
+            vxdraw-sccache-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-
+
+      - name: Install sccache (if missing)
         shell: pwsh
         run: |
-          if (Test-Path "build/CMakeCache.txt") { Remove-Item "build/CMakeCache.txt" -Force }
-          if (Test-Path "build/CMakeFiles") { Remove-Item "build/CMakeFiles" -Recurse -Force }
-          cmake -B build
+          if (-not (Get-Command sccache -ErrorAction SilentlyContinue)) {
+            winget install --id Mozilla.sccache --exact --silent --accept-source-agreements --accept-package-agreements | Out-Null
+            $sccacheBin = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter "sccache.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($sccacheBin) {
+              Add-Content -Path $env:GITHUB_PATH -Value $sccacheBin.DirectoryName
+            }
+          }
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --version
+          } else {
+            Write-Host "sccache not found; continuing without compiler launcher."
+          }
 
-      - name: Build VXDraw VST3 (Parallel)
-        run: cmake --build build --config Release --target VXDraw_VST3 --parallel
+      - name: Configure CMake (preserve build/_deps)
+        shell: pwsh
+        run: |
+          $generator = "Visual Studio 18 2026"
+          $cacheFile = "build/CMakeCache.txt"
+          $needCleanConfigure = $false
 
-      - name: Upload VST3 Artifact
+          if (Test-Path $cacheFile) {
+            $cacheContent = Get-Content $cacheFile -Raw
+            if ($cacheContent -notmatch "CMAKE_GENERATOR:INTERNAL=$generator") {
+              $needCleanConfigure = $true
+            }
+          }
+
+          if ($needCleanConfigure) {
+            Write-Host "Generator changed; cleaning CMakeCache.txt and CMakeFiles (keeping build/_deps)..."
+            Remove-Item "build/CMakeCache.txt" -Force -ErrorAction SilentlyContinue
+            Remove-Item "build/CMakeFiles" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          $launcherArgs = @()
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            $sccacheExe = (Get-Command sccache).Source
+            $launcherArgs = @(
+              "-DCMAKE_C_COMPILER_LAUNCHER=$sccacheExe",
+              "-DCMAKE_CXX_COMPILER_LAUNCHER=$sccacheExe"
+            )
+          }
+
+          cmake -B build -G "$generator" -A x64 @launcherArgs
+
+      - name: Build VXDraw_VST3
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target VXDraw_VST3 --parallel
+
+      - name: Show sccache stats
+        shell: pwsh
+        if: always()
+        run: |
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --show-stats
+          }
+
+      - name: Upload VST3 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VXDraw-VST3-windows-latest
-          path: build/VXDraw_artefacts/Release/VST3/
+          name: VXDraw-VST3-Windows
+          path: build/VXDraw_artefacts/Release/VST3/VXDraw.vst3
+          if-no-files-found: error

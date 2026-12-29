@@ -4,52 +4,32 @@
 
 void DoublerEffect::prepare (double sampleRate)
 {
-    sr = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const int maxSamples = static_cast<int> (sr * 0.12) + 4;
-    bufL.assign (static_cast<size_t> (maxSamples), 0.0f);
-    bufR.assign (static_cast<size_t> (maxSamples), 0.0f);
-    writeIdx = 0;
-    phaseL = 0.0;
-    phaseR = 0.25;
+    sr = (sampleRate > 0.0) ? sampleRate : 44100.0;
+    bufL.fill (0.0f);
+    bufR.fill (0.0f);
+    writePos = 0;
 }
 
 void DoublerEffect::processSample (float& left, float& right, bool active)
 {
-    const int size = static_cast<int> (bufL.size());
-    if (size <= 4)
-        return;
+    const std::size_t delayL = static_cast<std::size_t> (std::clamp (sr * 0.018, 1.0, static_cast<double> (bufL.size() - 2)));
+    const std::size_t delayR = static_cast<std::size_t> (std::clamp (sr * 0.027, 1.0, static_cast<double> (bufR.size() - 2)));
 
-    bufL[static_cast<size_t> (writeIdx)] = left;
-    bufR[static_cast<size_t> (writeIdx)] = right;
+    const std::size_t readL = (writePos + bufL.size() - delayL) % bufL.size();
+    const std::size_t readR = (writePos + bufR.size() - delayR) % bufR.size();
+
+    const float tapL = bufL[readL];
+    const float tapR = bufR[readR];
+
+    bufL[writePos] = left;
+    bufR[writePos] = right;
+    writePos = (writePos + 1) % bufL.size();
 
     if (active)
     {
-        phaseL += 0.35 / sr;
-        phaseR += 0.41 / sr;
-        if (phaseL >= 1.0) phaseL -= 1.0;
-        if (phaseR >= 1.0) phaseR -= 1.0;
-
-        const float dSamplesL = (19.0f + 5.0f * std::sin (static_cast<float> (phaseL * 6.28318530718))) * 0.001f * static_cast<float> (sr);
-        const float dSamplesR = (27.0f + 6.0f * std::sin (static_cast<float> (phaseR * 6.28318530718))) * 0.001f * static_cast<float> (sr);
-
-        auto readInterp = [&] (const std::vector<float>& buf, float delaySamples) -> float
-        {
-            const float clamped = std::clamp (delaySamples, 1.0f, static_cast<float> (size - 2));
-            float pos = static_cast<float> (writeIdx) - clamped;
-            if (pos < 0.0f) pos += static_cast<float> (size);
-            const int i0 = static_cast<int> (pos) % size;
-            const int i1 = (i0 + 1) % size;
-            const float frac = pos - static_cast<float> (i0);
-            return buf[static_cast<size_t> (i0)] * (1.0f - frac) + buf[static_cast<size_t> (i1)] * frac;
-        };
-
-        const float dblL = readInterp (bufL, dSamplesL);
-        const float dblR = readInterp (bufR, dSamplesR);
-
-        // Hơi đảo pha nhẹ giữa 2 kênh để tạo độ rộng stereo
-        left  = left  * 0.72f + dblL * 0.42f - dblR * 0.12f;
-        right = right * 0.72f + dblR * 0.42f - dblL * 0.12f;
+        const float wideL = left * 0.72f + tapR * 0.35f;
+        const float wideR = right * 0.72f + tapL * 0.35f;
+        left  = wideL;
+        right = wideR;
     }
-
-    writeIdx = (writeIdx + 1) % size;
 }

@@ -4,63 +4,54 @@
 
 void TapeEffect::prepare (double sampleRate)
 {
-    sr = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const int maxSamples = static_cast<int> (sr * 0.25) + 4;
-    delayL.assign (static_cast<size_t> (maxSamples), 0.0f);
-    delayR.assign (static_cast<size_t> (maxSamples), 0.0f);
-    writeIdx = 0;
-    phase = 0.0;
-    lpL = lpR = 0.0f;
-    env = 0.0f;
+    sr = (sampleRate > 0.0) ? sampleRate : 44100.0;
+    lfoPhase = 0.0;
+    delayL.fill (0.0f);
+    delayR.fill (0.0f);
+    writePos = 0;
 }
 
 void TapeEffect::processSample (float& left, float& right, bool active, double bpm)
 {
-    const int size = static_cast<int> (delayL.size());
-    if (size <= 4)
-        return;
+    const double safeBpm = (bpm > 1.0) ? bpm : 120.0;
+    const double rateHz = std::clamp (safeBpm / 240.0, 0.25, 2.0);
+    const double step = rateHz / sr;
 
-    // Ghi buffer liên tục để khi bật vùng tape không bị hụt
-    delayL[static_cast<size_t> (writeIdx)] = left;
-    delayR[static_cast<size_t> (writeIdx)] = right;
+    lfoPhase += step;
+    if (lfoPhase >= 1.0)
+        lfoPhase -= 1.0;
 
-    const float targetEnv = active ? 1.0f : 0.0f;
-    const float coeff = active ? 0.0025f : 0.008f;
-    env += (targetEnv - env) * coeff;
+    const float mod = static_cast<float> (std::sin (lfoPhase * 6.283185307179586));
+    const float baseDelaySamples = static_cast<float> (sr * 0.012);
+    const float delaySamples = std::clamp (baseDelaySamples + mod * static_cast<float> (sr * 0.003),
+                                             1.0f, static_cast<float> (delayL.size() - 2));
 
-    const double lfoRate = std::max (0.5, bpm / 60.0) * 0.05;
-    phase += lfoRate / sr;
-    if (phase >= 1.0)
-        phase -= 1.0;
-
-    const float flutter = std::sin (static_cast<float> (phase * 6.28318530718));
-    const float delayMs = 18.0f + env * 28.0f + flutter * (2.5f + env * 3.5f);
-    const float delaySamples = std::clamp (delayMs * 0.001f * static_cast<float> (sr), 1.0f, static_cast<float> (size - 2));
-
-    float readPos = static_cast<float> (writeIdx) - delaySamples;
-    if (readPos < 0.0f)
-        readPos += static_cast<float> (size);
-
-    const int idx0 = static_cast<int> (readPos) % size;
-    const int idx1 = (idx0 + 1) % size;
-    const float frac = readPos - static_cast<float> (idx0);
-
-    const float dL = delayL[static_cast<size_t> (idx0)] * (1.0f - frac) + delayL[static_cast<size_t> (idx1)] * frac;
-    const float dR = delayR[static_cast<size_t> (idx0)] * (1.0f - frac) + delayR[static_cast<size_t> (idx1)] * frac;
-
-    const float cut = 1.0f - env * 0.55f;
-    lpL += (dL - lpL) * std::clamp (cut, 0.08f, 0.95f);
-    lpR += (dR - lpR) * std::clamp (cut, 0.08f, 0.95f);
-
-    const float drive = 1.0f + env * 1.8f;
-    const float satL = std::tanh (lpL * drive) / std::tanh (drive);
-    const float satR = std::tanh (lpR * drive) / std::tanh (drive);
-
-    if (active || env > 0.001f)
+    auto readInterp = [&] (const std::array<float, 16384>& buf) -> float
     {
-        left  = left  * (1.0f - env) + satL * env;
-        right = right * (1.0f - env) + satR * env;
-    }
+        const std::size_t maxSize = buf.size();
+        const double readIdx = static_cast<double> (writePos) - static_cast<double> (delaySamples);
+        double wrapped = std::fmod (readIdx, static_cast<double> (maxSize));
+        if (wrapped < 0.0)
+            wrapped += static_cast<double> (maxSize);
 
-    writeIdx = (writeIdx + 1) % size;
+        const std::size_t i0 = static_cast<std::size_t> (wrapped) % maxSize;
+        const std::size_t i1 = (i0 + 1) % maxSize;
+        const float frac = static_cast<float> (wrapped - std::floor (wrapped));
+        return buf[i0] + (buf[i1] - buf[i0]) * frac;
+    };
+
+    const float wetL = std::tanh (readInterp (delayL) * 1.35f);
+    const float wetR = std::tanh (readInterp (delayR) * 1.35f);
+
+    delayL[writePos] = std::tanh (left + wetL * 0.25f);
+    delayR[writePos] = std::tanh (right + wetR * 0.25f);
+    writePos = (writePos + 1) % delayL.size();
+
+    if (active)
+    {
+        const float satL = std::tanh (left * 1.25f);
+        const float satR = std::tanh (right * 1.25f);
+        left  = satL * 0.65f + wetL * 0.35f;
+        right = satR * 0.65f + wetR * 0.35f;
+    }
 }

@@ -1,19 +1,17 @@
 #pragma once
-#include <vector>
+#include <array>
+#include <cstddef>
 
 class TapeEffect
 {
 public:
     void prepare (double sampleRate);
-    void processSample (float& left, float& right, bool active, double bpm = 120.0);
+    void processSample (float& left, float& right, bool active, double bpm);
 
 private:
     double sr = 44100.0;
-    double phase = 0.0;
-    float lpL = 0.0f;
-    float lpR = 0.0f;
-    float env = 0.0f;
-    std::vector<float> delayL;
-    std::vector<float> delayR;
-    int writeIdx = 0;
+    double lfoPhase = 0.0;
+    std::array<float, 16384> delayL {};
+    std::array<float, 16384> delayR {};
+    std::size_t writePos = 0;
 };

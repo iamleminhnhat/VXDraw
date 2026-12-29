@@ -1,5 +1,6 @@
 #pragma once
-#include <vector>
+#include <array>
+#include <cstddef>
 
 class DoublerEffect
 {
@@ -9,9 +10,7 @@ public:
 
 private:
     double sr = 44100.0;
-    double phaseL = 0.0;
-    double phaseR = 0.25;
-    std::vector<float> bufL;
-    std::vector<float> bufR;
-    int writeIdx = 0;
+    std::array<float, 4096> bufL {};
+    std::array<float, 4096> bufR {};
+    std::size_t writePos = 0;
 };
