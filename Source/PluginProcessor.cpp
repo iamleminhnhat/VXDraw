@@ -93,9 +93,10 @@ bool VXDrawAudioProcessor::tryLoadFromAraTrack()
 void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    currentBlockSize  = samplesPerBlock > 0 ? samplesPerBlock : 512;
 
     vocalBuffer.prepare (currentSampleRate);
-    phoneEffect.prepare (currentSampleRate, samplesPerBlock);
+    phoneEffect.prepare (currentSampleRate, currentBlockSize);
     stutterEffect.prepare (currentSampleRate);
     reverseEffect.prepare (currentSampleRate);
     throwEffect.prepare (currentSampleRate);
@@ -139,9 +140,9 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 {
     juce::ScopedNoDenormals noDenormals;
 
-    const int numSamples = buffer.getNumSamples();
-    const int totalOut   = getTotalNumOutputChannels();
-    const int totalIn    = getTotalNumInputChannels();
+    const int numSamples  = buffer.getNumSamples();
+    const int totalOut    = getTotalNumOutputChannels();
+    const int totalIn     = getTotalNumInputChannels();
     const int numChannels = std::min (totalOut, buffer.getNumChannels());
     const int numInputCh  = std::min (totalIn, buffer.getNumChannels());
 
@@ -150,6 +151,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     for (int i = numInputCh; i < numChannels; ++i)
         buffer.clear (i, 0, numSamples);
+
+    // Fast-path bypass: giữ nguyên tín hiệu input/output, không đụng tới DSP hoặc playhead
+    if (isPluginBypassed.load (std::memory_order_acquire) || numInputCh <= 0)
+    {
+        sanitizeBuffer (buffer, numChannels, numSamples);
+        return;
+    }
 
     const float loopBeats = getActiveLoopBeats();
     double bpm = currentBpm.load (std::memory_order_acquire);
@@ -179,7 +187,6 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (left == nullptr)
         return;
 
-    const bool bypassed = isPluginBypassed.load (std::memory_order_acquire);
     const bool unlocked = vocalBuffer.canUseEffects();
 
     for (int i = 0; i < numSamples; ++i)
@@ -195,7 +202,7 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         if (unlocked)
         {
-            const EffectType fx = bypassed ? EffectType::None : regionStore.getEffectAt (curBeat);
+            const EffectType fx = regionStore.getEffectAt (curBeat);
 
             stutterEffect.pushSample (dryL, dryR);
             reverseEffect.pushSample (dryL, dryR);
@@ -223,8 +230,26 @@ juce::AudioProcessorEditor* VXDrawAudioProcessor::createEditor()
     return new VXDrawAudioProcessorEditor (*this);
 }
 
-void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock&) {}
-void VXDrawAudioProcessor::setStateInformation (const void*, int) {}
+void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    juce::ValueTree state ("VXDrawState");
+    state.setProperty ("bypassed", getBypassed(), nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        auto state = juce::ValueTree::fromXml (*xml);
+        if (state.isValid())
+            setBypassed (static_cast<bool> (state.getProperty ("bypassed", false)));
+    }
+}
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {

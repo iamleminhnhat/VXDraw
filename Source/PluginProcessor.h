@@ -87,6 +87,7 @@ private:
     std::vector<float> pendingAraR;
 
     double currentSampleRate = 44100.0;
+    int currentBlockSize = 512;
 
     PhoneEffect   phoneEffect;
     StutterEffect stutterEffect;
