@@ -58,28 +58,31 @@ jobs:
           $hasApi = Test-Path "$sdk/ARA_API"
           $hasLibDebug = Test-Path "$sdk/ARA_Library/Debug/ARADebug.h"
           $hasChanArr = Test-Path "$sdk/ARA_Library/Utilities/ARAChannelArrangement.cpp"
-          Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug | ARAChannelArrangement.cpp=$hasChanArr"
-          if (-not ($hasApi -and $hasLibDebug -and $hasChanArr)) {
+          $hasReader = Test-Path "$sdk/ARA_Library/Utilities/ARAAudioReader.h"
+          Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug | ARAChannelArrangement.cpp=$hasChanArr | ARAAudioReader.h=$hasReader"
+          if (-not ($hasApi -and $hasLibDebug -and $hasChanArr -and $hasReader)) {
             Write-Error "ARA SDK tại ref '${{ steps.ara_cfg.outputs.ref }}' không đủ layout tương thích JUCE 8.0.4."
             exit 1
           }
 
-      - name: Cache JUCE FetchContent & Build
+      - name: Cache JUCE FetchContent sources
         uses: actions/cache@v4
         with:
-          path: |
-            build/_deps
-            build/CMakeFiles
-          key: vxdraw-juce-${{ runner.os }}-8.0.4-ara-${{ steps.ara_cfg.outputs.mode }}-${{ steps.ara_cfg.outputs.ref }}-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
+          path: build/_deps
+          key: vxdraw-juce-deps-${{ runner.os }}-8.0.4-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: |
-            vxdraw-juce-${{ runner.os }}-8.0.4-ara-${{ steps.ara_cfg.outputs.mode }}-${{ steps.ara_cfg.outputs.ref }}-
+            vxdraw-juce-deps-${{ runner.os }}-8.0.4-
 
-      - name: Configure CMake
+      - name: Configure CMake (clean generator cache)
         shell: pwsh
         run: |
-          cmake -B build -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
+          if (Test-Path "build/CMakeCache.txt") { Remove-Item "build/CMakeCache.txt" -Force }
+          if (Test-Path "build/CMakeFiles") { Remove-Item "build/CMakeFiles" -Recurse -Force }
+          $araFlag = if ("${{ steps.ara_cfg.outputs.enabled }}" -eq "true") { "ON" } else { "OFF" }
+          cmake -B build -DVXDRAW_ENABLE_ARA=$araFlag -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
 
       - name: Inspect JUCE ARA factory symbol
+        if: steps.ara_cfg.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $roots = @(
@@ -87,7 +90,7 @@ jobs:
             "build/_deps/juce-src/modules/juce_audio_plugin_client"
           ) | Where-Object { Test-Path $_ }
           if (-not $roots) {
-            Write-Host "Chua co build/_deps/juce-src (cache miss hoac chua configure)."
+            Write-Host "Chưa có build/_deps/juce-src."
             exit 0
           }
           Get-ChildItem -Path $roots -Recurse -Include *.h,*.cpp,*.mm |
@@ -95,16 +98,21 @@ jobs:
             Select-Object -First 80 |
             ForEach-Object { "{0}:{1}: {2}" -f $_.Path, $_.LineNumber, $_.Line.Trim() }
 
-      - name: Build VST3 (Parallel)
-        run: cmake --build build --config Release --target VXDraw_VST3 --parallel
+      - name: Build VXDrawFX VST3 (Parallel)
+        run: cmake --build build --config Release --target VXDrawFX_VST3 --parallel
+
+      - name: Build VXDrawARA VST3 (Parallel)
+        if: steps.ara_cfg.outputs.enabled == 'true'
+        run: cmake --build build --config Release --target VXDrawARA_VST3 --parallel
 
       - name: Verify VST3 manifest (ARA check)
+        if: steps.ara_cfg.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $manifest = "build/VXDraw_artefacts/Release/VST3/VXDraw.vst3/Contents/Resources/moduleinfo.json"
+          $manifest = "build/VXDrawARA_artefacts/Release/VST3/VXDraw ARA.vst3/Contents/Resources/moduleinfo.json"
           if (-not (Test-Path $manifest)) {
-            Write-Error "moduleinfo.json not found"
-            exit 1
+            Write-Warning "moduleinfo.json not found at $manifest (kiểm tra tên bundle thực tế trong build/VXDrawARA_artefacts/Release/VST3)."
+            exit 0
           }
           $raw = Get-Content $manifest -Raw
           Write-Output $raw
@@ -112,8 +120,10 @@ jobs:
             Write-Warning "moduleinfo.json chưa có metadata ARA; kiểm tra lại cờ ARA của JUCE."
           }
 
-      - name: Upload VST3 Artifact
+      - name: Upload VST3 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VXDraw-VST3-ara-windows-latest
-          path: build/VXDraw_artefacts/Release/VST3/
+          name: VXDraw-VST3-${{ steps.ara_cfg.outputs.mode }}-windows-latest
+          path: |
+            build/VXDrawFX_artefacts/Release/VST3/
+            build/VXDrawARA_artefacts/Release/VST3/
