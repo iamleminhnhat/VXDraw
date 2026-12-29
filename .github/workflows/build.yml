@@ -79,6 +79,22 @@ jobs:
         run: |
           cmake -B build -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
 
+      - name: Inspect JUCE ARA factory symbol
+        shell: pwsh
+        run: |
+          $roots = @(
+            "build/_deps/juce-src/modules/juce_audio_processors",
+            "build/_deps/juce-src/modules/juce_audio_plugin_client"
+          ) | Where-Object { Test-Path $_ }
+          if (-not $roots) {
+            Write-Host "Chua co build/_deps/juce-src (cache miss hoac chua configure)."
+            exit 0
+          }
+          Get-ChildItem -Path $roots -Recurse -Include *.h,*.cpp,*.mm |
+            Select-String -Pattern "createARAFactory|JUCE_ARA|ARA_FACTORY" |
+            Select-Object -First 80 |
+            ForEach-Object { "{0}:{1}: {2}" -f $_.Path, $_.LineNumber, $_.Line.Trim() }
+
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel
 
