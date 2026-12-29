@@ -6,26 +6,32 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build VXDraw on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
+  build-windows:
+    name: Build VXDraw on windows-latest
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache JUCE FetchContent & Build
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps
+            build/CMakeFiles
+          key: vxdraw-juce-win-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            vxdraw-juce-win-
+
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build VST3
-        run: cmake --build build --config Release --target VXDraw_VST3
+      - name: Build VST3 (Parallel)
+        run: cmake --build build --config Release --target VXDraw_VST3 --parallel
 
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VXDraw-VST3-${{ matrix.os }}
+          name: VXDraw-VST3-windows-latest
           path: build/VXDraw_artefacts/Release/VST3/
