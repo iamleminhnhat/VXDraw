@@ -129,15 +129,27 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         if (unlocked)
         {
-            const EffectType fx = regionStore.getEffectAt (curBeat);
+            const auto ev = regionStore.evaluateAt (curBeat);
 
             stutterEffect.pushSample (dryL, dryR);
             reverseEffect.pushSample (dryL, dryR);
 
-            phoneEffect.processSample   (outL, outR, fx == EffectType::Phone);
-            stutterEffect.processSample (outL, outR, fx == EffectType::Stutter, bpm);
-            reverseEffect.processSample (outL, outR, fx == EffectType::Reverse);
-            throwEffect.processSample   (dryL, dryR, outL, outR, fx == EffectType::Throw, bpm);
+            float fxL = dryL;
+            float fxR = dryR;
+
+            phoneEffect.processSample   (fxL, fxR, ev.type == EffectType::Phone);
+            stutterEffect.processSample (fxL, fxR, ev.type == EffectType::Stutter, bpm);
+            reverseEffect.processSample (fxL, fxR, ev.type == EffectType::Reverse);
+            throwEffect.processSample   (dryL, dryR, fxL, fxR, ev.type == EffectType::Throw, bpm);
+
+            const float mix = std::clamp (ev.wetMix, 0.0f, 1.0f);
+            if (ev.type != EffectType::None && mix > 0.0f)
+            {
+                const float dryGain = ev.layerWithDry ? std::max (0.35f, 1.0f - mix * 0.65f)
+                                                      : (1.0f - mix);
+                outL = dryL * dryGain + fxL * mix;
+                outR = dryR * dryGain + fxR * mix;
+            }
         }
 
         left[i] = outL;
@@ -161,6 +173,31 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::ValueTree state ("VXDrawState");
     state.setProperty ("bypassed", getBypassed(), nullptr);
+
+    juce::ValueTree regionsTree ("Regions");
+    const auto& allRegions = regionStore.getAll();
+    for (int i = 0; i < RegionStore::kMaxRegions; ++i)
+    {
+        const auto& r = allRegions[static_cast<size_t> (i)];
+        if (! r.active)
+            continue;
+
+        juce::ValueTree node ("Region");
+        node.setProperty ("index", i, nullptr);
+        node.setProperty ("type", static_cast<int> (r.type), nullptr);
+        node.setProperty ("startBeat", r.startBeat, nullptr);
+        node.setProperty ("endBeat", r.endBeat, nullptr);
+        node.setProperty ("curveShape", static_cast<int> (r.curveShape), nullptr);
+        node.setProperty ("curveAmount", r.curveAmount, nullptr);
+        node.setProperty ("fadeInBeats", r.fadeInBeats, nullptr);
+        node.setProperty ("fadeOutBeats", r.fadeOutBeats, nullptr);
+        node.setProperty ("wetMix", r.wetMix, nullptr);
+        node.setProperty ("layerWithDry", r.layerWithDry, nullptr);
+        regionsTree.addChild (node, -1, nullptr);
+    }
+
+    state.addChild (regionsTree, -1, nullptr);
+
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -173,8 +210,37 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
         auto state = juce::ValueTree::fromXml (*xml);
-        if (state.isValid())
-            setBypassed (static_cast<bool> (state.getProperty ("bypassed", false)));
+        if (! state.isValid())
+            return;
+
+        setBypassed (static_cast<bool> (state.getProperty ("bypassed", false)));
+
+        regionStore.clear();
+        const auto regionsTree = state.getChildWithName ("Regions");
+        if (regionsTree.isValid())
+        {
+            const float loopBeats = getActiveLoopBeats();
+            for (int i = 0; i < regionsTree.getNumChildren(); ++i)
+            {
+                const auto node = regionsTree.getChild (i);
+                const auto type = static_cast<EffectType> (static_cast<int> (node.getProperty ("type", 0)));
+                const float startBeat = static_cast<float> (node.getProperty ("startBeat", 0.0));
+                const float endBeat   = static_cast<float> (node.getProperty ("endBeat", 1.0));
+
+                const int idx = regionStore.add (startBeat, endBeat, type, loopBeats);
+                if (idx >= 0)
+                {
+                    const auto shape      = static_cast<CurveShape> (static_cast<int> (node.getProperty ("curveShape", 3)));
+                    const float amount    = static_cast<float> (node.getProperty ("curveAmount", 0.5));
+                    const float fadeIn    = static_cast<float> (node.getProperty ("fadeInBeats", 0.125));
+                    const float fadeOut   = static_cast<float> (node.getProperty ("fadeOutBeats", 0.125));
+                    const float wetMix    = static_cast<float> (node.getProperty ("wetMix", 1.0));
+                    const bool layerDry   = static_cast<bool> (node.getProperty ("layerWithDry", false));
+
+                    regionStore.setEnvelope (idx, shape, amount, fadeIn, fadeOut, wetMix, layerDry);
+                }
+            }
+        }
     }
 }
 

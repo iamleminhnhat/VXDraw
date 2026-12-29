@@ -5,12 +5,7 @@
 void RegionStore::clear()
 {
     for (auto& r : regions)
-    {
-        r.active = false;
-        r.type = EffectType::None;
-        r.startBeat = 0.0f;
-        r.endBeat = 0.0f;
-    }
+        r = EffectRegion {};
 }
 
 int RegionStore::add (float startBeat, float endBeat, EffectType type, float maxBeats)
@@ -33,9 +28,28 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
 
     for (int i = 0; i < kMaxRegions; ++i)
     {
-        if (! regions[static_cast<size_t> (i)].active)
+        auto& slot = regions[static_cast<size_t> (i)];
+        if (! slot.active)
         {
-            regions[static_cast<size_t> (i)] = { true, type, s, e };
+            slot = EffectRegion {};
+            slot.active = true;
+            slot.type = type;
+            slot.startBeat = s;
+            slot.endBeat = e;
+
+            if (type == EffectType::Reverse)
+            {
+                slot.curveShape = CurveShape::Swell;
+                slot.fadeInBeats = std::min (0.5f, (e - s) * 0.5f);
+                slot.fadeOutBeats = 0.05f;
+            }
+            else if (type == EffectType::Throw)
+            {
+                slot.curveShape = CurveShape::EaseOut;
+                slot.fadeInBeats = 0.05f;
+                slot.fadeOutBeats = std::min (0.75f, (e - s) * 0.6f);
+            }
+
             return i;
         }
     }
@@ -45,16 +59,9 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
 
 void RegionStore::removeAt (float beat)
 {
-    for (int i = kMaxRegions - 1; i >= 0; --i)
-    {
-        auto& r = regions[static_cast<size_t> (i)];
-        if (r.active && beat >= r.startBeat && beat <= r.endBeat)
-        {
-            r.active = false;
-            r.type = EffectType::None;
-            return;
-        }
-    }
+    const int idx = findIndexAt (beat);
+    if (idx >= 0)
+        regions[static_cast<size_t> (idx)] = EffectRegion {};
 }
 
 bool RegionStore::updateBounds (int index, float newStartBeat, float newEndBeat, float maxBeats)
@@ -75,17 +82,147 @@ bool RegionStore::updateBounds (int index, float newStartBeat, float newEndBeat,
 
     r.startBeat = s;
     r.endBeat   = e;
+
+    const float span = std::max (0.001f, e - s);
+    r.fadeInBeats  = std::clamp (r.fadeInBeats, 0.0f, span * 0.5f);
+    r.fadeOutBeats = std::clamp (r.fadeOutBeats, 0.0f, span * 0.5f);
     return true;
 }
 
-EffectType RegionStore::getEffectAt (float beat) const
+bool RegionStore::setEnvelope (int index,
+                               CurveShape shape,
+                               float curveAmount,
+                               float fadeInBeats,
+                               float fadeOutBeats,
+                               float wetMix,
+                               bool layerWithDry)
+{
+    if (index < 0 || index >= kMaxRegions)
+        return false;
+
+    auto& r = regions[static_cast<size_t> (index)];
+    if (! r.active)
+        return false;
+
+    const float span = std::max (0.0f, r.endBeat - r.startBeat);
+    r.curveShape   = shape;
+    r.curveAmount  = std::clamp (curveAmount, -1.0f, 1.0f);
+    r.fadeInBeats  = std::clamp (fadeInBeats, 0.0f, span * 0.5f);
+    r.fadeOutBeats = std::clamp (fadeOutBeats, 0.0f, span * 0.5f);
+    r.wetMix       = std::clamp (wetMix, 0.0f, 1.0f);
+    r.layerWithDry = layerWithDry;
+    return true;
+}
+
+int RegionStore::findIndexAt (float beat) const
 {
     for (int i = kMaxRegions - 1; i >= 0; --i)
     {
         const auto& r = regions[static_cast<size_t> (i)];
         if (r.active && beat >= r.startBeat && beat < r.endBeat)
-            return r.type;
+            return i;
     }
 
-    return EffectType::None;
+    return -1;
+}
+
+bool RegionStore::copyStyle (int sourceIndex, int targetIndex)
+{
+    if (sourceIndex < 0 || sourceIndex >= kMaxRegions
+     || targetIndex < 0 || targetIndex >= kMaxRegions
+     || sourceIndex == targetIndex)
+        return false;
+
+    const auto& src = regions[static_cast<size_t> (sourceIndex)];
+    auto& dst       = regions[static_cast<size_t> (targetIndex)];
+    if (! src.active || ! dst.active)
+        return false;
+
+    dst.type         = src.type;
+    dst.curveShape   = src.curveShape;
+    dst.curveAmount  = src.curveAmount;
+    dst.fadeInBeats  = src.fadeInBeats;
+    dst.fadeOutBeats = src.fadeOutBeats;
+    dst.wetMix       = src.wetMix;
+    dst.layerWithDry = src.layerWithDry;
+    return true;
+}
+
+EffectType RegionStore::getEffectAt (float beat) const
+{
+    const int idx = findIndexAt (beat);
+    if (idx < 0)
+        return EffectType::None;
+    return regions[static_cast<size_t> (idx)].type;
+}
+
+float RegionStore::shapeCurve (float t, CurveShape shape, float amount)
+{
+    const float x = std::clamp (t, 0.0f, 1.0f);
+    float base = x;
+
+    switch (shape)
+    {
+        case CurveShape::Linear:
+            base = x;
+            break;
+        case CurveShape::EaseIn:
+            base = x * x;
+            break;
+        case CurveShape::EaseOut:
+            base = 1.0f - (1.0f - x) * (1.0f - x);
+            break;
+        case CurveShape::SCurve:
+            base = x * x * (3.0f - 2.0f * x);
+            break;
+        case CurveShape::Swell:
+            base = std::sin (x * 3.14159265f * 0.5f);
+            break;
+    }
+
+    // Kéo amount > 0 làm đường cong nổi hơn, amount < 0 làm lõm hơn
+    const float bend = std::clamp (amount, -1.0f, 1.0f) * 0.35f;
+    const float shaped = base + bend * (base - base * base);
+    return std::clamp (shaped, 0.0f, 1.0f);
+}
+
+float RegionStore::computeEnvelope (const EffectRegion& r, float beat)
+{
+    const float span = r.endBeat - r.startBeat;
+    if (span <= 0.0001f || beat < r.startBeat || beat >= r.endBeat)
+        return 0.0f;
+
+    float env = 1.0f;
+
+    if (r.fadeInBeats > 0.0001f && beat < r.startBeat + r.fadeInBeats)
+    {
+        const float t = (beat - r.startBeat) / r.fadeInBeats;
+        env = std::min (env, shapeCurve (t, r.curveShape, r.curveAmount));
+    }
+
+    if (r.fadeOutBeats > 0.0001f && beat > r.endBeat - r.fadeOutBeats)
+    {
+        const float t = (r.endBeat - beat) / r.fadeOutBeats;
+        env = std::min (env, shapeCurve (t, r.curveShape, r.curveAmount));
+    }
+
+    return std::clamp (env, 0.0f, 1.0f);
+}
+
+RegionEval RegionStore::evaluateAt (float beat) const
+{
+    const int idx = findIndexAt (beat);
+    if (idx < 0)
+        return {};
+
+    const auto& r = regions[static_cast<size_t> (idx)];
+    const float env = computeEnvelope (r, beat);
+
+    RegionEval out;
+    out.regionIndex  = idx;
+    out.type         = r.type;
+    out.envelope     = env;
+    out.wetMix       = env * r.wetMix;
+    out.layerWithDry = r.layerWithDry;
+    return out;
 }
