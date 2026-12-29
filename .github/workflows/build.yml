@@ -58,7 +58,7 @@ jobs:
             Write-Host "sccache not found; continuing without compiler launcher."
           }
 
-      - name: Configure CMake (preserve build/_deps)
+      - name: Configure CMake (preserve build/_deps sources, reset subbuilds if needed)
         shell: pwsh
         env:
           SCCACHE_DIR: ${{ runner.temp }}/sccache
@@ -69,27 +69,25 @@ jobs:
 
           if (Test-Path $cacheFile) {
             $cacheContent = Get-Content $cacheFile -Raw
-            if ($cacheContent -notmatch "CMAKE_GENERATOR:INTERNAL=$generator") {
+            if ($cacheContent -notmatch "CMAKE_GENERATOR:INTERNAL=$([regex]::Escape($generator))" -or
+                $cacheContent -notmatch "CMAKE_GENERATOR_PLATFORM:INTERNAL=x64") {
               $needCleanConfigure = $true
             }
           }
 
           if ($needCleanConfigure) {
-            Write-Host "Generator changed; cleaning CMakeCache.txt and CMakeFiles (keeping build/_deps)..."
+            Write-Host "Generator/platform mismatch; cleaning CMakeCache.txt and CMakeFiles..."
             Remove-Item "build/CMakeCache.txt" -Force -ErrorAction SilentlyContinue
             Remove-Item "build/CMakeFiles" -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-          $launcherArgs = @()
-          if (Get-Command sccache -ErrorAction SilentlyContinue) {
-            $sccacheExe = (Get-Command sccache).Source
-            $launcherArgs = @(
-              "-DCMAKE_C_COMPILER_LAUNCHER=$sccacheExe",
-              "-DCMAKE_CXX_COMPILER_LAUNCHER=$sccacheExe"
-            )
+          # Luon xoa *-subbuild de FetchContent khong bi ket generator platform cu tu cache
+          if (Test-Path "build/_deps") {
+            Get-ChildItem "build/_deps" -Directory -Filter "*-subbuild" -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-          cmake -B build -G "$generator" -A x64 @launcherArgs
+          cmake -B build -G "$generator" -A x64
 
       - name: Build VXDraw_VST3
         shell: pwsh
