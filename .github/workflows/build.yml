@@ -15,8 +15,6 @@ jobs:
   build-windows:
     name: Build VXDraw on windows-latest
     runs-on: windows-latest
-    env:
-      SCCACHE_DIR: ${{ runner.temp }}/sccache
 
     steps:
       - name: Checkout repository
@@ -36,7 +34,7 @@ jobs:
         id: cache-sccache
         uses: actions/cache@v4
         with:
-          path: ${{ env.SCCACHE_DIR }}
+          path: ${{ runner.temp }}/sccache
           key: vxdraw-sccache-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-${{ github.ref_name }}-${{ github.sha }}
           restore-keys: |
             vxdraw-sccache-${{ runner.os }}-${{ env.JUCE_VERSION_TAG }}-${{ github.ref_name }}-
@@ -44,6 +42,8 @@ jobs:
 
       - name: Install sccache (if missing)
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/sccache
         run: |
           if (-not (Get-Command sccache -ErrorAction SilentlyContinue)) {
             winget install --id Mozilla.sccache --exact --silent --accept-source-agreements --accept-package-agreements | Out-Null
@@ -60,6 +60,8 @@ jobs:
 
       - name: Configure CMake (preserve build/_deps)
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/sccache
         run: |
           $generator = "Visual Studio 18 2026"
           $cacheFile = "build/CMakeCache.txt"
@@ -91,12 +93,16 @@ jobs:
 
       - name: Build VXDraw_VST3
         shell: pwsh
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/sccache
         run: |
           cmake --build build --config Release --target VXDraw_VST3 --parallel
 
       - name: Show sccache stats
         shell: pwsh
         if: always()
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/sccache
         run: |
           if (Get-Command sccache -ErrorAction SilentlyContinue) {
             sccache --show-stats
