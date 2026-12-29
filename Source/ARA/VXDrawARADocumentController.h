@@ -26,10 +26,7 @@ public:
                         juce::ARAAudioSource* source,
                         const juce::String& clipName);
 
-    void didAddAudioModificationToDocument (juce::ARAAudioModification* audioModification,
-                                           ARA::PlugIn::Modification性的State /*ignored*/) {}
-
-    void didAddAudioSourceToDocument (juce::ARAAudioSource* audioSource) override;
+    void notifyAudioSourceAdded (juce::ARAAudioSource* audioSource);
 
     bool doRestoreObjectsFromStream (juce::ARAInputStream& input,
                                      const juce::ARARestoreObjectsFilter* filter) override;
