@@ -26,15 +26,29 @@ jobs:
           path: |
             build/_deps
             build/CMakeFiles
-          key: vxdraw-juce-win-${{ hashFiles('CMakeLists.txt') }}
+          key: vxdraw-juce-win-ara-v3-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: |
-            vxdraw-juce-win-
+            vxdraw-juce-win-ara-v3-
 
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
 
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel
+
+      - name: Verify VST3 manifest (ARA check)
+        shell: pwsh
+        run: |
+          $manifest = "build/VXDraw_artefacts/Release/VST3/VXDraw.vst3/Contents/Resources/moduleinfo.json"
+          if (-not (Test-Path $manifest)) {
+            Write-Host "moduleinfo.json not found"
+            exit 1
+          }
+          $raw = Get-Content $manifest -Raw
+          Write-Output $raw
+          if ($raw -notmatch "ARA") {
+            Write-Warning "moduleinfo.json does not contain ARA metadata yet."
+          }
 
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
