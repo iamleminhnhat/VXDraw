@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include <functional>
 #include <vector>
 
 class VXDrawAudioProcessor;
@@ -52,7 +53,7 @@ class ArcKnobComponent : public juce::Component
 public:
     ArcKnobComponent (juce::AudioProcessorValueTreeState* state, bool isPrimary);
 
-    void bindParameter (const EffectKnobSpec& spec);
+    void bindParameter (const EffectKnobSpec& spec, double initialValue);
     void stepValue (int direction);
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
@@ -61,6 +62,8 @@ public:
 
     double getValue() const noexcept { return currentValue; }
     void setValueNormalized (double norm, bool notify = true);
+
+    std::function<void(double newValue)> onValueChanged;
 
 private:
     juce::AudioProcessorValueTreeState* apvts = nullptr;
@@ -78,12 +81,24 @@ class EffectInspectorPanel : public juce::Component,
                              private juce::Timer
 {
 public:
+    struct EffectStateSnapshot
+    {
+        int divIndex = 1;
+        double primaryValue = 0.5;
+        std::array<double, 3> bottomValues { 0.5, 0.5, 0.0 };
+        bool wetSolo = false;
+        juce::String activePresetName;
+    };
+
     explicit EffectInspectorPanel (VXDrawAudioProcessor& processor,
                                    juce::AudioProcessorValueTreeState* state = nullptr);
     ~EffectInspectorPanel() override = default;
 
+    std::function<void(EffectType, const EffectStateSnapshot&)> onEffectChanged;
+
     void setActiveEffect (EffectType effect);
     EffectType getActiveEffect() const noexcept { return activeEffect; }
+    const EffectStateSnapshot& getEffectState (EffectType effect) const noexcept;
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -97,6 +112,7 @@ private:
     TopTab currentTab = TopTab::Edit;
 
     std::array<EffectProfile, 7> profiles;
+    std::array<EffectStateSnapshot, 7> effectStates;
 
     juce::TextButton presetsTabBtn { "PRESETS" };
     juce::TextButton editTabBtn    { "EDIT" };
@@ -131,6 +147,9 @@ private:
     PresetModel presetModel { *this };
 
     void buildProfiles();
+    void initDefaultStates();
+    void bindKnobCallbacks();
+    void notifyEffectChanged();
     void switchTab (TopTab tab);
     void updateTopTabStyles();
     void updateDivButtonStyles();

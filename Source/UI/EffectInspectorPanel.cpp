@@ -43,20 +43,19 @@ ArcKnobComponent::ArcKnobComponent (juce::AudioProcessorValueTreeState* state, b
     setRepaintsOnMouseActivity (true);
 }
 
-void ArcKnobComponent::bindParameter (const EffectKnobSpec& newSpec)
+void ArcKnobComponent::bindParameter (const EffectKnobSpec& newSpec, double initialValue)
 {
     spec = newSpec;
+    currentValue = juce::jlimit (spec.minVal, spec.maxVal, initialValue);
+
     if (apvts != nullptr)
     {
         if (auto* param = apvts->getParameter (spec.paramId))
         {
             const double norm = static_cast<double> (param->getValue());
             currentValue = spec.minVal + norm * (spec.maxVal - spec.minVal);
-            repaint();
-            return;
         }
     }
-    currentValue = spec.defaultVal;
     repaint();
 }
 
@@ -89,15 +88,20 @@ void ArcKnobComponent::setValueNormalized (double norm, bool notify)
 
     currentValue = juce::jlimit (spec.minVal, spec.maxVal, raw);
 
-    if (notify && apvts != nullptr)
+    if (notify)
     {
-        if (auto* param = apvts->getParameter (spec.paramId))
+        if (apvts != nullptr)
         {
-            const float outNorm = (spec.maxVal > spec.minVal)
-                ? static_cast<float> ((currentValue - spec.minVal) / (spec.maxVal - spec.minVal))
-                : 0.0f;
-            param->setValueNotifyingHost (outNorm);
+            if (auto* param = apvts->getParameter (spec.paramId))
+            {
+                const float outNorm = (spec.maxVal > spec.minVal)
+                    ? static_cast<float> ((currentValue - spec.minVal) / (spec.maxVal - spec.minVal))
+                    : 0.0f;
+                param->setValueNotifyingHost (outNorm);
+            }
         }
+        if (onValueChanged)
+            onValueChanged (currentValue);
     }
     repaint();
 }
@@ -146,18 +150,18 @@ void ArcKnobComponent::paint (juce::Graphics& g)
     }
 
     g.setColour (kTextMain);
-    g.setFont (juce::Font (juce::FontOptions (primary ? 34.0f : 17.0f).withStyle ("Bold")));
-    const auto valRect = juce::Rectangle<float> (centre.x - radius * 0.85f,
+    g.setFont (juce::Font (juce::FontOptions (primary ? 34.0f : 16.0f).withStyle ("Bold")));
+    const auto valRect = juce::Rectangle<float> (centre.x - radius * 0.90f,
                                                  centre.y - (primary ? 24.0f : 14.0f),
-                                                 radius * 1.7f,
+                                                 radius * 1.80f,
                                                  primary ? 42.0f : 24.0f);
     g.drawFittedText (formatValueText(), valRect.toNearestInt(), juce::Justification::centred, 1);
 
     g.setColour (kTextMuted);
-    g.setFont (juce::Font (juce::FontOptions (primary ? 12.0f : 9.5f).withStyle ("Bold")));
-    const auto lblRect = juce::Rectangle<float> (centre.x - radius * 0.85f,
+    g.setFont (juce::Font (juce::FontOptions (primary ? 12.0f : 9.0f).withStyle ("Bold")));
+    const auto lblRect = juce::Rectangle<float> (centre.x - radius * 0.90f,
                                                  centre.y + (primary ? 16.0f : 8.0f),
-                                                 radius * 1.7f,
+                                                 radius * 1.80f,
                                                  primary ? 20.0f : 14.0f);
     g.drawFittedText (spec.label.toUpperCase(), lblRect.toNearestInt(), juce::Justification::centred, 1);
 }
@@ -232,6 +236,8 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
                     ArcKnobComponent (state, false) }
 {
     buildProfiles();
+    initDefaultStates();
+    bindKnobCallbacks();
 
     addAndMakeVisible (presetsTabBtn);
     addAndMakeVisible (editTabBtn);
@@ -247,11 +253,15 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
     {
         const bool enabled = wetSoloBtn.getToggleState();
         processor.setWetSolo (enabled);
+        effectStates[static_cast<size_t> (activeEffect)].wetSolo = enabled;
+
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
         if (apvts != nullptr)
             if (auto* param = apvts->getParameter (profile.wetSoloParamId))
                 param->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
+
         stylePillButton (wetSoloBtn, enabled, false);
+        notifyEffectChanged();
     };
 
     for (int i = 0; i < 5; ++i)
@@ -261,11 +271,15 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
         btn.onClick = [this, i]
         {
             selectedDivIndex = i;
+            effectStates[static_cast<size_t> (activeEffect)].divIndex = i;
             updateDivButtonStyles();
+
             const auto& profile = profiles[static_cast<size_t> (activeEffect)];
             if (apvts != nullptr)
                 if (auto* param = apvts->getParameter (profile.divParamId))
                     param->setValueNotifyingHost (static_cast<float> (i) / 4.0f);
+
+            notifyEffectChanged();
         };
     }
 
@@ -406,6 +420,52 @@ void EffectInspectorPanel::buildProfiles()
     };
 }
 
+void EffectInspectorPanel::initDefaultStates()
+{
+    for (size_t i = 0; i < profiles.size(); ++i)
+    {
+        const auto& p = profiles[i];
+        effectStates[i].divIndex = 1;
+        effectStates[i].primaryValue = p.primaryKnob.defaultVal;
+        effectStates[i].bottomValues = {
+            p.bottomKnobs[0].defaultVal,
+            p.bottomKnobs[1].defaultVal,
+            p.bottomKnobs[2].defaultVal
+        };
+        effectStates[i].wetSolo = false;
+        effectStates[i].activePresetName.clear();
+    }
+}
+
+void EffectInspectorPanel::bindKnobCallbacks()
+{
+    primaryKnob.onValueChanged = [this] (double val)
+    {
+        effectStates[static_cast<size_t> (activeEffect)].primaryValue = val;
+        notifyEffectChanged();
+    };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        bottomKnobs[static_cast<size_t> (i)].onValueChanged = [this, i] (double val)
+        {
+            effectStates[static_cast<size_t> (activeEffect)].bottomValues[static_cast<size_t> (i)] = val;
+            notifyEffectChanged();
+        };
+    }
+}
+
+void EffectInspectorPanel::notifyEffectChanged()
+{
+    if (onEffectChanged)
+        onEffectChanged (activeEffect, effectStates[static_cast<size_t> (activeEffect)]);
+}
+
+const EffectInspectorPanel::EffectStateSnapshot& EffectInspectorPanel::getEffectState (EffectType effect) const noexcept
+{
+    return effectStates[static_cast<size_t> (effect)];
+}
+
 void EffectInspectorPanel::setActiveEffect (EffectType effect)
 {
     activeEffect = effect;
@@ -413,10 +473,6 @@ void EffectInspectorPanel::setActiveEffect (EffectType effect)
 
     for (int i = 0; i < 5; ++i)
         divButtons[static_cast<size_t> (i)].setButtonText (profile.divLabels[static_cast<size_t> (i)]);
-
-    primaryKnob.bindParameter (profile.primaryKnob);
-    for (int i = 0; i < 3; ++i)
-        bottomKnobs[static_cast<size_t> (i)].bindParameter (profile.bottomKnobs[static_cast<size_t> (i)]);
 
     presetList.updateContent();
     syncFromState();
@@ -469,22 +525,27 @@ void EffectInspectorPanel::stylePillButton (juce::Button& btn, bool active, bool
 void EffectInspectorPanel::syncFromState()
 {
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
+    auto& state = effectStates[static_cast<size_t> (activeEffect)];
 
-    bool solo = processor.getWetSolo();
+    bool solo = state.wetSolo;
     if (apvts != nullptr)
         if (auto* param = apvts->getParameter (profile.wetSoloParamId))
             solo = param->getValue() >= 0.5f;
+    state.wetSolo = solo;
     wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
     stylePillButton (wetSoloBtn, solo, false);
 
+    selectedDivIndex = juce::jlimit (0, 4, state.divIndex);
     if (apvts != nullptr)
         if (auto* param = apvts->getParameter (profile.divParamId))
             selectedDivIndex = juce::jlimit (0, 4, static_cast<int> (std::round (param->getValue() * 4.0f)));
+    state.divIndex = selectedDivIndex;
     updateDivButtonStyles();
 
-    primaryKnob.bindParameter (profile.primaryKnob);
+    primaryKnob.bindParameter (profile.primaryKnob, state.primaryValue);
     for (int i = 0; i < 3; ++i)
-        bottomKnobs[static_cast<size_t> (i)].bindParameter (profile.bottomKnobs[static_cast<size_t> (i)]);
+        bottomKnobs[static_cast<size_t> (i)].bindParameter (profile.bottomKnobs[static_cast<size_t> (i)],
+                                                              state.bottomValues[static_cast<size_t> (i)]);
 }
 
 void EffectInspectorPanel::applyPreset (int index)
@@ -493,9 +554,23 @@ void EffectInspectorPanel::applyPreset (int index)
     if (index < 0 || index >= static_cast<int> (profile.presets.size()))
         return;
 
-    if (apvts != nullptr)
+    const auto& preset = profile.presets[static_cast<size_t> (index)];
+    auto& state = effectStates[static_cast<size_t> (activeEffect)];
+    state.activePresetName = preset.first;
+
+    for (const auto& [paramId, value] : preset.second)
     {
-        for (const auto& [paramId, value] : profile.presets[static_cast<size_t> (index)].second)
+        if (paramId == profile.primaryKnob.paramId)
+            state.primaryValue = juce::jlimit (profile.primaryKnob.minVal, profile.primaryKnob.maxVal, static_cast<double> (value));
+
+        for (int i = 0; i < 3; ++i)
+            if (paramId == profile.bottomKnobs[static_cast<size_t> (i)].paramId)
+                state.bottomValues[static_cast<size_t> (i)] = juce::jlimit (
+                    profile.bottomKnobs[static_cast<size_t> (i)].minVal,
+                    profile.bottomKnobs[static_cast<size_t> (i)].maxVal,
+                    static_cast<double> (value));
+
+        if (apvts != nullptr)
         {
             if (auto* param = apvts->getParameter (paramId))
             {
@@ -507,13 +582,27 @@ void EffectInspectorPanel::applyPreset (int index)
             }
         }
     }
+
     syncFromState();
+    notifyEffectChanged();
     switchTab (TopTab::Edit);
 }
 
 void EffectInspectorPanel::resetCurrentEffect()
 {
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
+    auto& state = effectStates[static_cast<size_t> (activeEffect)];
+
+    state.divIndex = 1;
+    state.primaryValue = profile.primaryKnob.defaultVal;
+    state.bottomValues = {
+        profile.bottomKnobs[0].defaultVal,
+        profile.bottomKnobs[1].defaultVal,
+        profile.bottomKnobs[2].defaultVal
+    };
+    state.wetSolo = false;
+    state.activePresetName.clear();
+
     auto setDefault = [this] (const EffectKnobSpec& spec)
     {
         if (apvts != nullptr)
@@ -531,13 +620,16 @@ void EffectInspectorPanel::resetCurrentEffect()
     setDefault (profile.primaryKnob);
     for (const auto& k : profile.bottomKnobs)
         setDefault (k);
+
     syncFromState();
+    notifyEffectChanged();
     switchTab (TopTab::Edit);
 }
 
 void EffectInspectorPanel::timerCallback()
 {
-    syncFromState();
+    if (apvts != nullptr)
+        syncFromState();
 }
 
 void EffectInspectorPanel::paint (juce::Graphics& g)
@@ -555,10 +647,10 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
 
 void EffectInspectorPanel::resized()
 {
-    auto area = getLocalBounds().reduced (14);
+    auto area = getLocalBounds().reduced (12);
 
     auto topBar = area.removeFromTop (44);
-    const int tabGap = 8;
+    const int tabGap = 6;
     const int tabW = (topBar.getWidth() - tabGap * 2) / 3;
     presetsTabBtn.setBounds (topBar.removeFromLeft (tabW));
     topBar.removeFromLeft (tabGap);
@@ -588,11 +680,12 @@ void EffectInspectorPanel::resized()
     area.removeFromTop (12);
 
     auto divRow = area.removeFromTop (36);
-    const int divGap = 5;
+    const int divGap = 3;
     const int divW = (divRow.getWidth() - divGap * 4) / 5;
     for (int i = 0; i < 5; ++i)
     {
-        divButtons[static_cast<size_t> (i)].setBounds (divRow.removeFromLeft (divW));
+        auto& btn = divButtons[static_cast<size_t> (i)];
+        btn.setBounds (divRow.removeFromLeft (divW));
         if (i < 4) divRow.removeFromLeft (divGap);
     }
 

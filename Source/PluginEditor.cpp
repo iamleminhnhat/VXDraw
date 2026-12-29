@@ -138,6 +138,22 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
 
     addAndMakeVisible (canvas);
     addAndMakeVisible (effectInspector);
+    effectInspector.onEffectChanged = [this] (vxdraw::EffectType fx,
+    const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
+        {
+        const auto coreType = fromInspectorEffect (fx);
+        const float levelNorm = juce::jlimit (0.0f, 1.0f,
+                static_cast<float> ((snap.bottomValues[2] + 24.0) / 36.0));
+
+        audioProcessor.getRegionStore().setEffectMix (coreType, levelNorm);
+        audioProcessor.getRegionStore().applyMixToRegionsOfType (coreType, levelNorm);
+
+        for (auto& card : effectCards)
+        if (card.type == coreType)
+        card.mix = levelNorm;
+
+        repaint();
+        };
     addAndMakeVisible (hScrollBar);
     hScrollBar.setAutoHide (false);
     hScrollBar.addListener (this);
