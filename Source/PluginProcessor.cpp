@@ -12,6 +12,21 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
 
 VXDrawAudioProcessor::~VXDrawAudioProcessor() {}
 
+vxdraw::EffectType VXDrawAudioProcessor::toInspectorType (EffectType type) noexcept
+{
+    switch (type)
+    {
+        case EffectType::Phone:   return vxdraw::EffectType::Phone;
+        case EffectType::Stutter: return vxdraw::EffectType::Stutter;
+        case EffectType::Reverse: return vxdraw::EffectType::Reverse;
+        case EffectType::Throw:   return vxdraw::EffectType::Throw;
+        case EffectType::Tape:    return vxdraw::EffectType::Tape;
+        case EffectType::Demon:   return vxdraw::EffectType::Demon;
+        case EffectType::Doubler: return vxdraw::EffectType::Doubler;
+        default:                  return vxdraw::EffectType::Phone;
+    }
+}
+
 float VXDrawAudioProcessor::getActiveLoopBeats() const
 {
     if (vocalBuffer.hasAudio())
@@ -122,6 +137,12 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float outGain = juce::Decibels::decibelsToGain (
         std::clamp (outputGainDb.load (std::memory_order_acquire), -24.0f, 12.0f));
 
+    std::array<vxdraw::EffectInspectorPanel::EffectStateSnapshot, 7> snapCopy {};
+    {
+        const juce::ScopedLock sl (inspectorStateLock);
+        snapCopy = inspectorStates;
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float curBeat = static_cast<float> (
@@ -136,6 +157,9 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (unlocked)
         {
             const auto ev = regionStore.evaluateAt (curBeat);
+            const auto fxType = toInspectorType (ev.type);
+            const auto& fxSnap = snapCopy[static_cast<size_t> (fxType)];
+            const bool activeEffectBypassed = (ev.type == EffectType::None) || fxSnap.bypassed;
 
             stutterEffect.pushSample (dryL, dryR);
             reverseEffect.pushSample (dryL, dryR);
@@ -143,16 +167,21 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float fxL = dryL;
             float fxR = dryR;
 
-            phoneEffect.processSample   (fxL, fxR, ev.type == EffectType::Phone);
-            stutterEffect.processSample (fxL, fxR, ev.type == EffectType::Stutter, bpm);
-            reverseEffect.processSample (fxL, fxR, ev.type == EffectType::Reverse);
-            throwEffect.processSample   (dryL, dryR, fxL, fxR, ev.type == EffectType::Throw, bpm);
-            tapeEffect.processSample    (fxL, fxR, ev.type == EffectType::Tape, bpm);
-            demonEffect.processSample   (fxL, fxR, ev.type == EffectType::Demon);
-            doublerEffect.processSample (fxL, fxR, ev.type == EffectType::Doubler);
+            phoneEffect.processSample   (fxL, fxR, ev.type == EffectType::Phone   && ! fxSnap.bypassed);
+            stutterEffect.processSample (fxL, fxR, ev.type == EffectType::Stutter && ! fxSnap.bypassed, bpm);
+            reverseEffect.processSample (fxL, fxR, ev.type == EffectType::Reverse && ! fxSnap.bypassed);
+            throwEffect.processSample   (dryL, dryR, fxL, fxR, ev.type == EffectType::Throw && ! fxSnap.bypassed, bpm);
+            tapeEffect.processSample    (fxL, fxR, ev.type == EffectType::Tape    && ! fxSnap.bypassed, bpm);
+            demonEffect.processSample   (fxL, fxR, ev.type == EffectType::Demon   && ! fxSnap.bypassed);
+            doublerEffect.processSample (fxL, fxR, ev.type == EffectType::Doubler && ! fxSnap.bypassed);
+
+            const float fxLevelGain = juce::Decibels::decibelsToGain (
+                std::clamp (static_cast<float> (fxSnap.bottomValues[2]), -24.0f, 12.0f));
+            fxL *= fxLevelGain;
+            fxR *= fxLevelGain;
 
             const float mix = std::clamp (ev.wetMix, 0.0f, 1.0f);
-            if (ev.type != EffectType::None && mix > 0.0f)
+            if (! activeEffectBypassed && mix > 0.0f)
             {
                 if (soloWet)
                 {
@@ -279,13 +308,20 @@ void VXDrawAudioProcessor::setEffectInspectorState (
     vxdraw::EffectType fx,
     const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
 {
+    const auto idx = static_cast<size_t> (fx);
+    if (idx >= inspectorStates.size())
+        return;
+
     const juce::ScopedLock sl (inspectorStateLock);
-    inspectorStates[static_cast<size_t> (fx)] = snap;
+    inspectorStates[idx] = snap;
 }
 
 vxdraw::EffectInspectorPanel::EffectStateSnapshot VXDrawAudioProcessor::getEffectInspectorState (
     vxdraw::EffectType fx) const noexcept
 {
+    const auto idx = static_cast<size_t> (fx);
     const juce::ScopedLock sl (inspectorStateLock);
-    return inspectorStates[static_cast<size_t> (fx)];
+    if (idx >= inspectorStates.size())
+        return {};
+    return inspectorStates[idx];
 }

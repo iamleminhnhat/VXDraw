@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Core/RegionStore.h"
 #include "Core/VocalBuffer.h"
+#include "UI/EffectInspectorPanel.h"
 #include "DSP/PhoneEffect.h"
 #include "DSP/StutterEffect.h"
 #include "DSP/ReverseEffect.h"
@@ -9,6 +10,7 @@
 #include "DSP/TapeEffect.h"
 #include "DSP/DemonEffect.h"
 #include "DSP/DoublerEffect.h"
+#include <array>
 #include <atomic>
 
 class VXDrawAudioProcessor : public juce::AudioProcessor
@@ -25,7 +27,7 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     void setEffectInspectorState (vxdraw::EffectType fx,
-    const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap);
+                                  const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap);
     vxdraw::EffectInspectorPanel::EffectStateSnapshot getEffectInspectorState (vxdraw::EffectType fx) const noexcept;
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -64,10 +66,11 @@ public:
 
 private:
     static void sanitizeBuffer (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept;
+    static vxdraw::EffectType toInspectorType (EffectType type) noexcept;
 
     RegionStore regionStore;
     VocalBuffer vocalBuffer;
-    
+
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<bool> isPluginBypassed { false };
