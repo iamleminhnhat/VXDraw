@@ -21,7 +21,7 @@ jobs:
 
     env:
       ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || true }}
-      ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || '' }}
+      ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || 'REPLACE_WITH_COMPATIBLE_ARA_SDK_REF' }}
 
     steps:
       - name: Checkout repository
