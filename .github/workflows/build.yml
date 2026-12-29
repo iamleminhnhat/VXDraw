@@ -10,7 +10,7 @@ on:
         type: boolean
         default: true
       ara_ref:
-        description: 'ARA_SDK git tag/branch/SHA compatible with JUCE 8.0.4 (required if enable_ara=true)'
+        description: 'ARA_SDK git tag/branch/SHA containing ARA_Library/Utilities/ARAChannelArrangement.cpp'
         type: string
         default: ''
 
@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-latest
 
     env:
-      ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || false }}
+      ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || true }}
       ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || '' }}
 
     steps:
@@ -34,7 +34,7 @@ jobs:
           $enable = ("$env:ENABLE_ARA_BOOL" -eq 'true')
           $ref = "$env:ARA_REF".Trim()
           if ($enable -and [string]::IsNullOrWhiteSpace($ref)) {
-            Write-Error "Hướng A yêu cầu ara_ref (tag/SHA của Celemony/ARA_SDK tương thích JUCE 8.0.4) khi bật ARA."
+            Write-Error "Cần nhập ara_ref (tag hoặc commit SHA của Celemony/ARA_SDK có ARAChannelArrangement.cpp)."
             exit 1
           }
           "enabled=$($enable.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -59,12 +59,8 @@ jobs:
           $hasLibDebug = Test-Path "$sdk/ARA_Library/Debug/ARADebug.h"
           $hasChanArr = Test-Path "$sdk/ARA_Library/Utilities/ARAChannelArrangement.cpp"
           Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug | ARAChannelArrangement.cpp=$hasChanArr"
-          if (-not ($hasApi -and $hasLibDebug)) {
-            Write-Error "Missing ARA_API or ARA_Library/Debug/ARADebug.h in $sdk"
-            exit 1
-          }
-          if (-not $hasChanArr) {
-            Write-Error "ARA_SDK ref '${{ steps.ara_cfg.outputs.ref }}' không có ARAChannelArrangement.cpp (không khớp JUCE 8.0.4)."
+          if (-not ($hasApi -and $hasLibDebug -and $hasChanArr)) {
+            Write-Error "ARA SDK tại ref '${{ steps.ara_cfg.outputs.ref }}' không đủ layout tương thích JUCE 8.0.4."
             exit 1
           }
 
@@ -81,12 +77,7 @@ jobs:
       - name: Configure CMake
         shell: pwsh
         run: |
-          $mode = "${{ steps.ara_cfg.outputs.mode }}"
-          if ($mode -eq 'ON') {
-            cmake -B build -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
-          } else {
-            cmake -B build -DVXDRAW_ENABLE_ARA=OFF
-          }
+          cmake -B build -DVXDRAW_ENABLE_ARA=ON -DVXDRAW_ARA_SDK_DIR="${{ github.workspace }}/third_party/ARA_SDK"
 
       - name: Build VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel
@@ -96,17 +87,17 @@ jobs:
         run: |
           $manifest = "build/VXDraw_artefacts/Release/VST3/VXDraw.vst3/Contents/Resources/moduleinfo.json"
           if (-not (Test-Path $manifest)) {
-            Write-Host "moduleinfo.json not found"
+            Write-Error "moduleinfo.json not found"
             exit 1
           }
           $raw = Get-Content $manifest -Raw
           Write-Output $raw
-          if ("${{ steps.ara_cfg.outputs.mode }}" -eq 'ON' -and $raw -notmatch "ARA") {
-            Write-Warning "moduleinfo.json does not contain ARA metadata yet."
+          if ($raw -notmatch "ARA") {
+            Write-Warning "moduleinfo.json chưa có metadata ARA; kiểm tra lại cờ ARA của JUCE."
           }
 
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VXDraw-VST3-windows-latest
+          name: VXDraw-VST3-ara-windows-latest
           path: build/VXDraw_artefacts/Release/VST3/
