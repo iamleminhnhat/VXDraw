@@ -4,6 +4,7 @@
 #include <juce_core/juce_core.h>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <vector>
 
 class VocalBuffer
@@ -19,13 +20,15 @@ public:
 
     bool hasAudio() const { return loaded.load (std::memory_order_acquire); }
     bool canUseEffects() const { return hasAudio(); }
-    int getNumSamples() const { return totalSamples.load (std::memory_order_acquire); }
+    int64_t getNumSamples() const { return totalSamples.load (std::memory_order_acquire); }
     double getSampleRate() const { return fileSampleRate; }
     double getDurationSeconds() const;
     float getDurationBeats() const { return durationBeats.load (std::memory_order_acquire); }
     juce::String getFileName() const { return loadedFileName; }
 
     void copyPeaksTo (std::array<float, kPeakPoints>& dest) const;
+    void copyPeaksForRange (double startBeat, double spanBeats, double totalBeats,
+                            std::array<float, kPeakPoints>& dest) const;
 
 private:
     void computePeaks();
@@ -36,7 +39,7 @@ private:
 
     double fileSampleRate = 44100.0;
     double hostSampleRate = 44100.0;
-    std::atomic<int> totalSamples { 0 };
+    std::atomic<int64_t> totalSamples { 0 };
     std::atomic<float> durationBeats { 16.0f };
     std::atomic<bool> loaded { false };
     juce::String loadedFileName;
