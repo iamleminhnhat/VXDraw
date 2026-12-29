@@ -12,7 +12,7 @@ on:
       ara_ref:
         description: 'ARA_SDK git tag/branch/SHA containing ARA_Library/Utilities/ARAChannelArrangement.cpp'
         type: string
-        default: ''
+        default: 'releases/2.2.0'
 
 jobs:
   build-windows:
@@ -21,7 +21,7 @@ jobs:
 
     env:
       ENABLE_ARA_BOOL: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ara || true }}
-      ARA_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ara_ref || 'REPLACE_WITH_COMPATIBLE_ARA_SDK_REF' }}
+      ARA_REF: ${{ github.event_name == 'workflow_dispatch' && (inputs.ara_ref != '' && inputs.ara_ref || 'releases/2.2.0') || 'releases/2.2.0' }}
 
     steps:
       - name: Checkout repository
