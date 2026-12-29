@@ -18,6 +18,8 @@ public:
     float viewBeats     = 16.0f;
     EffectType activeTool = EffectType::Phone;
 
+    std::function<juce::Colour(EffectType)> getEffectColor;
+    std::function<juce::String(EffectType)> getEffectName;
     std::function<void(float, float, EffectType)> onRegionAdded;
     std::function<void(float)> onRegionRemoved;
     std::function<void(int regionIndex, float newStartBeat, float newEndBeat)> onRegionResized;
@@ -57,6 +59,6 @@ private:
     int hitTestRegionEdge (float x, bool& isLeftEdge) const;
     void updateCursorForPos (float x);
 
-    static juce::Colour colourFor (EffectType t);
-    static juce::String nameFor (EffectType t);
+    juce::Colour colourFor (EffectType t) const;
+    juce::String nameFor (EffectType t) const;
 };

@@ -35,26 +35,38 @@ float WaveformCanvas::beatToX (float beat) const
     return ((beat - start) / span) * static_cast<float> (getWidth());
 }
 
-juce::Colour WaveformCanvas::colourFor (EffectType t)
+juce::Colour WaveformCanvas::colourFor (EffectType t) const
 {
+    if (getEffectColor)
+        return getEffectColor (t);
+
     switch (t)
     {
-        case EffectType::Phone:   return juce::Colour::fromString ("FFFF8A00");
-        case EffectType::Stutter: return juce::Colour::fromString ("FF29B6F6");
-        case EffectType::Reverse: return juce::Colour::fromString ("FFAB47BC");
-        case EffectType::Throw:   return juce::Colour::fromString ("FF66BB6A");
-        default:                  return juce::Colours::grey;
+        case EffectType::Throw:   return juce::Colour (0xFFFF5A36);
+        case EffectType::Reverse: return juce::Colour (0xFF29B6F6);
+        case EffectType::Stutter: return juce::Colour (0xFFFFD54F);
+        case EffectType::Tape:    return juce::Colour (0xFFF48FB1);
+        case EffectType::Demon:   return juce::Colour (0xFF9575CD);
+        case EffectType::Doubler: return juce::Colour (0xFF6E737A);
+        case EffectType::Phone:   return juce::Colour (0xFFFF8A00);
+        default:                  return juce::Colour (0xFFFFD54F);
     }
 }
 
-juce::String WaveformCanvas::nameFor (EffectType t)
+juce::String WaveformCanvas::nameFor (EffectType t) const
 {
+    if (getEffectName)
+        return getEffectName (t);
+
     switch (t)
     {
         case EffectType::Phone:   return "PHONE";
         case EffectType::Stutter: return "STUTTER";
         case EffectType::Reverse: return "REVERSE";
         case EffectType::Throw:   return "THROW";
+        case EffectType::Tape:    return "TAPE";
+        case EffectType::Demon:   return "DEMON";
+        case EffectType::Doubler: return "DOUBLER";
         default:                  return {};
     }
 }
@@ -171,9 +183,11 @@ void WaveformCanvas::paint (juce::Graphics& g)
             const bool isResizingThis = (i == activeRegionIndex
                                          && (dragMode == DragMode::ResizingLeft || dragMode == DragMode::ResizingRight));
 
-            g.setColour (col.withAlpha (isResizingThis ? 0.45f : 0.30f));
+            const float mixFactor = juce::jlimit (0.35f, 1.0f, r.wetMix <= 0.0f ? 0.35f : r.wetMix);
+
+            g.setColour (col.withAlpha ((isResizingThis ? 0.45f : 0.26f) * mixFactor));
             g.fillRoundedRectangle (rect, 4.0f);
-            g.setColour (col.withAlpha (isResizingThis ? 1.0f : 0.85f));
+            g.setColour (col.withAlpha (isResizingThis ? 1.0f : 0.88f));
             g.drawRoundedRectangle (rect, 4.0f, isResizingThis ? 2.5f : 1.5f);
 
             g.setColour (col);
@@ -183,8 +197,12 @@ void WaveformCanvas::paint (juce::Graphics& g)
             const auto label = nameFor (r.type);
             if (label.isNotEmpty())
             {
+                g.setColour (col.brighter (0.28f));
                 g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
-                g.drawText (label, rect.reduced (4.0f), juce::Justification::topLeft, true);
+                auto labelRect = rect.toNearestInt().reduced (6, 4);
+                labelRect.setHeight (18);
+                labelRect.setWidth (std::max (labelRect.getWidth(), 84));
+                g.drawFittedText (label, labelRect, juce::Justification::topLeft, 1);
             }
         }
     }
@@ -196,8 +214,11 @@ void WaveformCanvas::paint (juce::Graphics& g)
         const juce::Rectangle<float> draftRect (std::min (x1, x2), 2.0f,
                                                   std::max (2.0f, std::abs (x2 - x1)),
                                                   std::max (1.0f, area.getHeight() - 4.0f));
-        g.setColour (colourFor (activeTool).withAlpha (0.45f));
+        const auto draftCol = colourFor (activeTool);
+        g.setColour (draftCol.withAlpha (0.42f));
         g.fillRoundedRectangle (draftRect, 4.0f);
+        g.setColour (draftCol.withAlpha (0.95f));
+        g.drawRoundedRectangle (draftRect, 4.0f, 1.5f);
     }
 
     if (unlocked && getPlayheadBeat)

@@ -1,7 +1,9 @@
 #pragma once
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "UI/WaveformCanvas.h"
+#include "UI/EffectInspectorPanel.h"
 #include <array>
 #include <memory>
 #include <vector>
@@ -12,13 +14,14 @@ class VXDrawAudioProcessorEditor : public juce::AudioProcessorEditor,
 {
 public:
     enum class CanvasTool { Draw, Load, Cut, Pipette };
-    enum class InspectorTab { Presets, Edit, More };
 
     explicit VXDrawAudioProcessorEditor (VXDrawAudioProcessor&);
     ~VXDrawAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    void selectEffect (vxdraw::EffectType effect);
 
 private:
     struct EffectCardModel
@@ -49,30 +52,31 @@ private:
     void undoRegions();
     void redoRegions();
     void bounceWetToDaw();
-    void drawArcDial (juce::Graphics& g, juce::Rectangle<float> area, float norm,
-                      juce::Colour accent, const juce::String& topText,
-                      const juce::String& label, bool largeDial);
+
+    static vxdraw::EffectType toInspectorEffect (EffectType type) noexcept;
+    static EffectType fromInspectorEffect (vxdraw::EffectType type) noexcept;
+    juce::Colour colorForEffect (EffectType type) const noexcept;
+    juce::String nameForEffect (EffectType type) const noexcept;
+
+    void drawMiniArcDial (juce::Graphics& g, juce::Rectangle<float> area, float norm,
+                          juce::Colour accent, const juce::String& topText,
+                          const juce::String& label);
 
     VXDrawAudioProcessor& audioProcessor;
     WaveformCanvas canvas;
+    vxdraw::EffectInspectorPanel effectInspector;
     juce::ScrollBar hScrollBar { false };
 
     std::array<float, WaveformCanvas::kPoints> visiblePeaksCache {};
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     CanvasTool activeTool = CanvasTool::Draw;
-    InspectorTab activeTab = InspectorTab::Edit;
     EffectType selectedEffect = EffectType::Stutter;
 
     bool snapEnabled = true;
     bool shapeMode = false;
     bool wetSolo = false;
     float outGainDb = 0.0f;
-    int lengthDivIndex = 1; // 0:1/4, 1:1/8, 2:1/16, 3:1/32, 4:BUILD
-    float lengthValue = 0.5f;
-    int repeatsValue = 0;   // 0 = all
-    float riseDb = 0.0f;
-    float levelDb = 0.0f;
     int cardScrollOffset = 0;
 
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> undoStack;
@@ -81,10 +85,7 @@ private:
     juce::Rectangle<int> outSliderRect, saveBtnRect, moreBtnRect;
     juce::Rectangle<int> toolDrawRect, toolLoadRect, toolCutRect, toolPipetteRect;
     juce::Rectangle<int> clearRect, undoRect, redoRect, playRect, loopRect, toDawRect, snapRect, shapeRect;
-    juce::Rectangle<int> tabPresetsRect, tabEditRect, tabMoreRect, wetSoloToggleRect;
-    std::array<juce::Rectangle<int>, 5> divPillRects {};
-    juce::Rectangle<int> mainDialRect, minusBtnRect, plusBtnRect, cardScrollRightRect;
-    std::array<juce::Rectangle<int>, 3> subDialRects {};
+    juce::Rectangle<int> cardScrollRightRect;
 
     std::array<EffectCardModel, 6> effectCards {{
         { EffectType::Throw,   "THROW",   juce::Colour (0xFFFF5A36), 1.0f, false },
@@ -95,7 +96,7 @@ private:
         { EffectType::Doubler, "DOUBLER", juce::Colour (0xFF6E737A), 0.5f, false }
     }};
 
-    enum class DragTarget { None, OutGain, MainDial, SubRepeats, SubRise, SubLevel, CardMix };
+    enum class DragTarget { None, OutGain, CardMix };
     DragTarget dragTarget = DragTarget::None;
     int dragCardIndex = -1;
     int dragStartY = 0;

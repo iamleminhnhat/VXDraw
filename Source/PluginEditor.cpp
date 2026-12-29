@@ -3,8 +3,81 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+constexpr int kInspectorWidth = 310;
+} // namespace
+
+vxdraw::EffectType VXDrawAudioProcessorEditor::toInspectorEffect (EffectType type) noexcept
+{
+    switch (type)
+    {
+        case EffectType::Throw:   return vxdraw::EffectType::Throw;
+        case EffectType::Reverse: return vxdraw::EffectType::Reverse;
+        case EffectType::Stutter: return vxdraw::EffectType::Stutter;
+        case EffectType::Tape:    return vxdraw::EffectType::Tape;
+        case EffectType::Demon:   return vxdraw::EffectType::Demon;
+        case EffectType::Doubler: return vxdraw::EffectType::Doubler;
+        default:                  return vxdraw::EffectType::Phone;
+    }
+}
+
+EffectType VXDrawAudioProcessorEditor::fromInspectorEffect (vxdraw::EffectType type) noexcept
+{
+    switch (type)
+    {
+        case vxdraw::EffectType::Throw:   return EffectType::Throw;
+        case vxdraw::EffectType::Reverse: return EffectType::Reverse;
+        case vxdraw::EffectType::Stutter: return EffectType::Stutter;
+        case vxdraw::EffectType::Tape:    return EffectType::Tape;
+        case vxdraw::EffectType::Demon:   return EffectType::Demon;
+        case vxdraw::EffectType::Doubler: return EffectType::Doubler;
+        default:                          return EffectType::Stutter;
+    }
+}
+
+juce::Colour VXDrawAudioProcessorEditor::colorForEffect (EffectType type) const noexcept
+{
+    for (const auto& card : effectCards)
+        if (card.type == type)
+            return card.accent;
+
+    switch (type)
+    {
+        case EffectType::Throw:   return juce::Colour (0xFFFF5A36);
+        case EffectType::Reverse: return juce::Colour (0xFF29B6F6);
+        case EffectType::Stutter: return juce::Colour (0xFFFFD54F);
+        case EffectType::Tape:    return juce::Colour (0xFFF48FB1);
+        case EffectType::Demon:   return juce::Colour (0xFF9575CD);
+        case EffectType::Doubler: return juce::Colour (0xFF6E737A);
+        case EffectType::Phone:   return juce::Colour (0xFFFF8A00);
+        default:                  return juce::Colour (0xFFFFD54F);
+    }
+}
+
+juce::String VXDrawAudioProcessorEditor::nameForEffect (EffectType type) const noexcept
+{
+    for (const auto& card : effectCards)
+        if (card.type == type)
+            return card.label;
+
+    switch (type)
+    {
+        case EffectType::Phone:   return "PHONE";
+        case EffectType::Throw:   return "THROW";
+        case EffectType::Reverse: return "REVERSE";
+        case EffectType::Stutter: return "STUTTER";
+        case EffectType::Tape:    return "TAPE";
+        case EffectType::Demon:   return "DEMON";
+        case EffectType::Doubler: return "DOUBLER";
+        default:                  return {};
+    }
+}
+
 VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
-    : AudioProcessorEditor (&p), audioProcessor (p)
+    : AudioProcessorEditor (&p),
+      audioProcessor (p),
+      effectInspector (p.apvts)
 {
     visiblePeaksCache.fill (0.0f);
 
@@ -23,12 +96,16 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     canvas.viewStartBeat = 0.0f;
     canvas.viewBeats     = initialTotal;
 
+    canvas.getEffectColor = [this] (EffectType type) { return colorForEffect (type); };
+    canvas.getEffectName  = [this] (EffectType type) { return nameForEffect (type); };
+
     canvas.onRegionAdded = [this] (float start, float end, EffectType type)
     {
         pushUndoSnapshot();
         const float s = snapEnabled ? std::round (start * 4.0f) / 4.0f : start;
         const float e = snapEnabled ? std::round (end   * 4.0f) / 4.0f : end;
         audioProcessor.getRegionStore().add (s, e, type, canvas.loopBeats);
+        selectEffect (toInspectorEffect (type));
     };
     canvas.onRegionRemoved = [this] (float beat)
     {
@@ -60,9 +137,12 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     canvas.getPlayheadBeat = [this]() -> float { return audioProcessor.getCurrentPlayheadBeat(); };
 
     addAndMakeVisible (canvas);
+    addAndMakeVisible (effectInspector);
     addAndMakeVisible (hScrollBar);
     hScrollBar.setAutoHide (false);
     hScrollBar.addListener (this);
+
+    selectEffect (toInspectorEffect (selectedEffect));
 
     setSize (1140, 680);
     syncScrollBarRange();
@@ -75,6 +155,24 @@ VXDrawAudioProcessorEditor::~VXDrawAudioProcessorEditor()
 {
     stopTimer();
     hScrollBar.removeListener (this);
+}
+
+void VXDrawAudioProcessorEditor::selectEffect (vxdraw::EffectType effect)
+{
+    effectInspector.setActiveEffect (effect);
+    selectedEffect = fromInspectorEffect (effect);
+    canvas.activeTool = selectedEffect;
+
+    for (auto& card : effectCards)
+        card.activeCard = (card.type == selectedEffect);
+
+    if (auto* param = audioProcessor.apvts.getParameter ("active_effect"))
+    {
+        const float norm = static_cast<float> (static_cast<int> (effect)) / 6.0f;
+        param->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, norm));
+    }
+
+    repaint();
 }
 
 void VXDrawAudioProcessorEditor::pushUndoSnapshot()
@@ -229,35 +327,35 @@ void VXDrawAudioProcessorEditor::timerCallback()
     canvas.repaint();
 }
 
-void VXDrawAudioProcessorEditor::drawArcDial (juce::Graphics& g, juce::Rectangle<float> area,
-                                              float norm, juce::Colour accent,
-                                              const juce::String& topText,
-                                              const juce::String& label, bool largeDial)
+void VXDrawAudioProcessorEditor::drawMiniArcDial (juce::Graphics& g, juce::Rectangle<float> area,
+                                                  float norm, juce::Colour accent,
+                                                  const juce::String& topText,
+                                                  const juce::String& label)
 {
     const float startAng = juce::MathConstants<float>::pi * 0.75f;
     const float endAng   = juce::MathConstants<float>::pi * 2.25f;
     const float radius   = std::min (area.getWidth(), area.getHeight()) * 0.42f;
-    const auto centre    = area.getCentre().translated (0.0f, largeDial ? -10.0f : -6.0f);
+    const auto centre    = area.getCentre().translated (0.0f, -6.0f);
 
     juce::Path track;
     track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAng, endAng, true);
     g.setColour (juce::Colour (0xFF23252A));
-    g.strokePath (track, juce::PathStrokeType (largeDial ? 8.0f : 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     juce::Path active;
     active.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAng,
                           startAng + (endAng - startAng) * juce::jlimit (0.0f, 1.0f, norm), true);
     g.setColour (accent);
-    g.strokePath (active, juce::PathStrokeType (largeDial ? 8.0f : 4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (active, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (largeDial ? 28.0f : 14.0f).withStyle ("Bold"));
-    g.drawText (topText, juce::Rectangle<float> (centre.x - 60, centre.y - (largeDial ? 18 : 10), 120, 32),
+    g.setFont (juce::FontOptions (14.0f).withStyle ("Bold"));
+    g.drawText (topText, juce::Rectangle<float> (centre.x - 60, centre.y - 10, 120, 32),
                 juce::Justification::centred);
 
     g.setColour (juce::Colour (0xFF9AA0A6));
-    g.setFont (juce::FontOptions (largeDial ? 10.0f : 9.0f));
-    g.drawText (label, juce::Rectangle<float> (centre.x - 60, centre.y + (largeDial ? 10 : 8), 120, 18),
+    g.setFont (juce::FontOptions (9.0f));
+    g.drawText (label, juce::Rectangle<float> (centre.x - 60, centre.y + 8, 120, 18),
                 juce::Justification::centred);
 }
 
@@ -345,68 +443,24 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
         g.drawText (count == 0 ? "OFF" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS")),
                     card.bounds.getX() + 12, card.bounds.getY() + 25, 90, 14, juce::Justification::centredLeft);
 
-        drawArcDial (g, card.mixKnobBounds.toFloat(), card.mix, card.accent,
-                     juce::String (static_cast<int> (std::round (card.mix * 100.0f))) + "%",
-                     "MIX", false);
+        drawMiniArcDial (g, card.mixKnobBounds.toFloat(), card.mix, card.accent,
+                         juce::String (static_cast<int> (std::round (card.mix * 100.0f))) + "%",
+                         "MIX");
     }
-
-    auto inspector = juce::Rectangle<int> (getWidth() - 310, 66, 294, getHeight() - 82);
-    g.setColour (juce::Colour (0xFF191A1E));
-    g.fillRoundedRectangle (inspector.toFloat(), 12.0f);
-
-    drawPill (tabPresetsRect, "PRESETS", activeTab == InspectorTab::Presets);
-    drawPill (tabEditRect,    "EDIT",    activeTab == InspectorTab::Edit);
-    drawPill (tabMoreRect,    "MORE",    activeTab == InspectorTab::More);
-
-    juce::String activeName = "STUTTER";
-    juce::Colour activeCol = juce::Colour (0xFFFFD54F);
-    for (const auto& c : effectCards)
-        if (c.type == selectedEffect) { activeName = c.label; activeCol = c.accent; }
-
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (15.0f).withStyle ("Bold"));
-    g.drawText (activeName, inspector.getX() + 16, inspector.getY() + 68, 120, 24, juce::Justification::centredLeft);
-
-    g.setColour (wetSolo ? activeCol : juce::Colour (0xFF2B2D33));
-    g.fillRoundedRectangle (wetSoloToggleRect.toFloat(), 12.0f);
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
-    g.drawText (wetSolo ? "WET SOLO ON" : "WET SOLO", wetSoloToggleRect, juce::Justification::centred);
-
-    const char* divs[5] = { "1/4", "1/8", "1/16", "1/32", "BUILD" };
-    for (int i = 0; i < 5; ++i)
-        drawPill (divPillRects[static_cast<size_t> (i)], divs[i], i == lengthDivIndex);
-
-    drawArcDial (g, mainDialRect.toFloat(), lengthValue, activeCol, "1/2", "LENGTH", true);
-    drawPill (minusBtnRect, "-", false);
-    drawPill (plusBtnRect,  "+", false);
-
-    const char* subLabels[3] = { "REPEATS", "RISE", "LEVEL" };
-    const juce::String subVals[3] = {
-        repeatsValue <= 0 ? "all" : juce::String (repeatsValue),
-        juce::String (riseDb, 0) + " dB",
-        juce::String (levelDb, 1) + " dB"
-    };
-    const float subNorms[3] = {
-        repeatsValue <= 0 ? 1.0f : juce::jlimit (0.0f, 1.0f, repeatsValue / 16.0f),
-        juce::jlimit (0.0f, 1.0f, (riseDb + 12.0f) / 24.0f),
-        juce::jlimit (0.0f, 1.0f, (levelDb + 12.0f) / 24.0f)
-    };
-    for (int i = 0; i < 3; ++i)
-        drawArcDial (g, subDialRects[static_cast<size_t> (i)].toFloat(), subNorms[i], activeCol, subVals[i], subLabels[i], false);
 }
 
 void VXDrawAudioProcessorEditor::resized()
 {
     const int w = getWidth();
     const int h = getHeight();
-    const int inspW = 310;
 
-    outSliderRect = { w - inspW - 180, 18, 120, 14 };
+    effectInspector.setBounds (w - kInspectorWidth, 66, kInspectorWidth - 16, h - 82);
+
+    outSliderRect = { w - kInspectorWidth - 180, 18, 120, 14 };
     saveBtnRect   = { w - 76, 12, 30, 30 };
     moreBtnRect   = { w - 40, 12, 30, 30 };
 
-    const int leftW = w - inspW - 24;
+    const int leftW = w - kInspectorWidth - 24;
     int tx = 16;
     const int ty = 68;
     toolDrawRect    = { tx, ty, 52, 28 }; tx += 56;
@@ -442,26 +496,6 @@ void VXDrawAudioProcessorEditor::resized()
         effectCards[static_cast<size_t> (i)].mixKnobBounds = b.withTrimmedTop (42).reduced (8, 4);
     }
     cardScrollRightRect = { cardsArea.getRight() - 28, cardsArea.getCentreY() - 16, 24, 32 };
-
-    auto insp = juce::Rectangle<int> (w - inspW + 8, 66, inspW - 24, h - 82);
-    const int tabW = (insp.getWidth() - 32) / 3;
-    tabPresetsRect = { insp.getX() + 12, insp.getY() + 12, tabW, 34 };
-    tabEditRect    = { tabPresetsRect.getRight() + 4, insp.getY() + 12, tabW, 34 };
-    tabMoreRect    = { tabEditRect.getRight() + 4, insp.getY() + 12, tabW, 34 };
-
-    wetSoloToggleRect = { insp.getRight() - 104, insp.getY() + 68, 90, 24 };
-
-    const int pillW = (insp.getWidth() - 36) / 5;
-    for (int i = 0; i < 5; ++i)
-        divPillRects[static_cast<size_t> (i)] = { insp.getX() + 12 + i * (pillW + 2), insp.getY() + 106, pillW, 28 };
-
-    mainDialRect = { insp.getX() + 24, insp.getY() + 148, insp.getWidth() - 48, 220 };
-    minusBtnRect = { mainDialRect.getCentreX() - 44, mainDialRect.getBottom() - 36, 36, 28 };
-    plusBtnRect  = { mainDialRect.getCentreX() + 8,  mainDialRect.getBottom() - 36, 36, 28 };
-
-    const int subW = (insp.getWidth() - 36) / 3;
-    for (int i = 0; i < 3; ++i)
-        subDialRects[static_cast<size_t> (i)] = { insp.getX() + 12 + i * (subW + 6), insp.getBottom() - 122, subW, 108 };
 }
 
 void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
@@ -480,23 +514,6 @@ void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
     if (snapRect.contains (p))  { snapEnabled = ! snapEnabled; repaint(); return; }
     if (shapeRect.contains (p)) { shapeMode = ! shapeMode; repaint(); return; }
 
-    if (tabPresetsRect.contains (p)) { activeTab = InspectorTab::Presets; repaint(); return; }
-    if (tabEditRect.contains (p))    { activeTab = InspectorTab::Edit;    repaint(); return; }
-    if (tabMoreRect.contains (p))    { activeTab = InspectorTab::More;    repaint(); return; }
-    if (wetSoloToggleRect.contains (p))
-    {
-        wetSolo = ! wetSolo;
-        audioProcessor.setWetSolo (wetSolo);
-        repaint();
-        return;
-    }
-
-    for (int i = 0; i < 5; ++i)
-        if (divPillRects[static_cast<size_t> (i)].contains (p)) { lengthDivIndex = i; repaint(); return; }
-
-    if (minusBtnRect.contains (p)) { lengthDivIndex = std::max (0, lengthDivIndex - 1); repaint(); return; }
-    if (plusBtnRect.contains (p))  { lengthDivIndex = std::min (4, lengthDivIndex + 1); repaint(); return; }
-
     for (int i = 0; i < static_cast<int> (effectCards.size()); ++i)
     {
         auto& c = effectCards[static_cast<size_t> (i)];
@@ -507,18 +524,12 @@ void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
         }
         if (c.bounds.contains (p))
         {
-            selectedEffect = c.type;
-            canvas.activeTool = c.type;
-            repaint();
+            selectEffect (toInspectorEffect (c.type));
             return;
         }
     }
 
-    if (outSliderRect.contains (p))   { dragTarget = DragTarget::OutGain;    dragStartY = p.y; dragStartVal = outGainDb; return; }
-    if (mainDialRect.contains (p))    { dragTarget = DragTarget::MainDial;   dragStartY = p.y; dragStartVal = lengthValue; return; }
-    if (subDialRects[0].contains (p)) { dragTarget = DragTarget::SubRepeats; dragStartY = p.y; dragStartVal = static_cast<float> (repeatsValue); return; }
-    if (subDialRects[1].contains (p)) { dragTarget = DragTarget::SubRise;    dragStartY = p.y; dragStartVal = riseDb; return; }
-    if (subDialRects[2].contains (p)) { dragTarget = DragTarget::SubLevel;   dragStartY = p.y; dragStartVal = levelDb; return; }
+    if (outSliderRect.contains (p)) { dragTarget = DragTarget::OutGain; dragStartY = p.y; dragStartVal = outGainDb; return; }
 }
 
 void VXDrawAudioProcessorEditor::mouseDrag (const juce::MouseEvent& e)
@@ -540,22 +551,6 @@ void VXDrawAudioProcessorEditor::mouseDrag (const juce::MouseEvent& e)
                 audioProcessor.getRegionStore().applyMixToRegionsOfType (card.type, card.mix);
                 repaint();
             }
-            break;
-        case DragTarget::MainDial:
-            lengthValue = juce::jlimit (0.0f, 1.0f, dragStartVal + dy);
-            repaint();
-            break;
-        case DragTarget::SubRepeats:
-            repeatsValue = static_cast<int> (std::round (juce::jlimit (0.0f, 16.0f, dragStartVal + dy * 16.0f)));
-            repaint();
-            break;
-        case DragTarget::SubRise:
-            riseDb = juce::jlimit (-12.0f, 12.0f, dragStartVal + dy * 24.0f);
-            repaint();
-            break;
-        case DragTarget::SubLevel:
-            levelDb = juce::jlimit (-12.0f, 12.0f, dragStartVal + dy * 24.0f);
-            repaint();
             break;
         default:
             break;
