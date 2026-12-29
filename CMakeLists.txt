@@ -33,6 +33,8 @@ target_sources(VXDraw PRIVATE
     Source/PluginEditor.cpp
     Source/Core/RegionStore.h
     Source/Core/RegionStore.cpp
+    Source/Core/VocalBuffer.h
+    Source/Core/VocalBuffer.cpp
     Source/DSP/PhoneEffect.h
     Source/DSP/PhoneEffect.cpp
     Source/DSP/StutterEffect.h

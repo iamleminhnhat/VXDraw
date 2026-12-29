@@ -1,15 +1,23 @@
-// Source/UI/WaveformCanvas.cpp
 #include "WaveformCanvas.h"
 #include <algorithm>
+#include <cmath>
+
+float WaveformCanvas::safeLoopBeats() const
+{
+    return (loopBeats > 0.001f) ? loopBeats : 16.0f;
+}
 
 float WaveformCanvas::xToBeat (float x) const
 {
-    return juce::jlimit (0.0f, 1.0f, x / std::max (1.0f, (float) getWidth())) * loopBeats;
+    const float w = std::max (1.0f, static_cast<float> (getWidth()));
+    const float norm = juce::jlimit (0.0f, 1.0f, x / w);
+    return norm * safeLoopBeats();
 }
 
 float WaveformCanvas::beatToX (float beat) const
 {
-    return (beat / loopBeats) * (float) getWidth();
+    const float clamped = juce::jlimit (0.0f, safeLoopBeats(), beat);
+    return (clamped / safeLoopBeats()) * static_cast<float> (getWidth());
 }
 
 juce::Colour WaveformCanvas::colourFor (EffectType t)
@@ -24,55 +32,104 @@ juce::Colour WaveformCanvas::colourFor (EffectType t)
     }
 }
 
+juce::String WaveformCanvas::nameFor (EffectType t)
+{
+    switch (t)
+    {
+        case EffectType::Phone:   return "PHONE";
+        case EffectType::Stutter: return "STUTTER";
+        case EffectType::Reverse: return "REVERSE";
+        case EffectType::Throw:   return "THROW";
+        default:                  return {};
+    }
+}
+
 void WaveformCanvas::paint (juce::Graphics& g)
 {
-    auto area = getLocalBounds().toFloat();
+    const auto area = getLocalBounds().toFloat();
     g.fillAll (juce::Colour::fromString ("FF1A1A22"));
 
-    for (int b = 0; b <= (int) loopBeats; ++b)
+    // Luoi beat / bar
+    const int totalBeats = std::max (1, static_cast<int> (std::ceil (safeLoopBeats())));
+    for (int b = 0; b <= totalBeats; ++b)
     {
-        float x = beatToX ((float) b);
-        g.setColour (b % 4 == 0 ? juce::Colours::white.withAlpha (0.20f) : juce::Colours::white.withAlpha (0.06f));
-        g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+        const float x = beatToX (static_cast<float> (b));
+        const bool isBar = (b % 4 == 0);
+        g.setColour (isBar ? juce::Colours::white.withAlpha (0.20f)
+                           : juce::Colours::white.withAlpha (0.06f));
+        g.drawVerticalLine (static_cast<int> (x), area.getY(), area.getBottom());
     }
 
-    if (getWaveform)
+    // Uu tien ve waveform vocal da thu; fallback sang peak real-time
+    const bool useRecorded = (hasRecordedVocal && hasRecordedVocal() && getRecordedPeaks);
+    if (useRecorded || getWaveform)
     {
-        const auto& wf = getWaveform();
-        const float midY = area.getCentreY(), maxH = area.getHeight() * 0.42f;
-        g.setColour (juce::Colour::fromString ("FF6E7681").withAlpha (0.75f));
+        const auto& wf = useRecorded ? getRecordedPeaks() : getWaveform();
+        const float midY = area.getCentreY();
+        const float maxH = area.getHeight() * 0.42f;
+        g.setColour (useRecorded ? juce::Colour::fromString ("FF4FC3F7").withAlpha (0.90f)
+                                 : juce::Colour::fromString ("FF6E7681").withAlpha (0.75f));
+
         for (int i = 0; i < kPoints; ++i)
         {
-            float x = (i / (float) kPoints) * area.getWidth();
-            float h = std::max (1.5f, wf[i] * maxH);
-            g.drawVerticalLine ((int) x, midY - h, midY + h);
+            const float x = (static_cast<float> (i) / static_cast<float> (kPoints)) * area.getWidth();
+            const float amp = juce::jlimit (0.0f, 1.0f, wf[static_cast<size_t> (i)]);
+            const float h = std::max (1.5f, amp * maxH);
+            g.drawVerticalLine (static_cast<int> (x), midY - h, midY + h);
         }
     }
 
+    // Cac vung effect da ve
     if (getRegions)
     {
         for (const auto& r : getRegions())
         {
             if (! r.active) continue;
-            juce::Rectangle<float> rect (beatToX (r.startBeat), 2.0f,
-                                         std::max (4.0f, beatToX (r.endBeat) - beatToX (r.startBeat)),
-                                         area.getHeight() - 4.0f);
-            auto col = colourFor (r.type);
-            g.setColour (col.withAlpha (0.30f)); g.fillRoundedRectangle (rect, 4.0f);
-            g.setColour (col.withAlpha (0.85f)); g.drawRoundedRectangle (rect, 4.0f, 1.5f);
+            const float x1 = beatToX (r.startBeat);
+            const float x2 = beatToX (r.endBeat);
+            const juce::Rectangle<float> rect (std::min (x1, x2), 2.0f,
+                                               std::max (4.0f, std::abs (x2 - x1)),
+                                               std::max (1.0f, area.getHeight() - 4.0f));
+            const auto col = colourFor (r.type);
+            g.setColour (col.withAlpha (0.30f));
+            g.fillRoundedRectangle (rect, 4.0f);
+            g.setColour (col.withAlpha (0.85f));
+            g.drawRoundedRectangle (rect, 4.0f, 1.5f);
+
+            const auto label = nameFor (r.type);
+            if (label.isNotEmpty())
+            {
+                g.setFont (juce::Font (11.0f, juce::Font::bold));
+                g.drawText (label, rect.reduced (4.0f), juce::Justification::topLeft, true);
+            }
         }
     }
 
+    // Vung dang keo chuot
     if (dragging)
     {
-        float x1 = beatToX (std::min (startBeat, endBeat)), x2 = beatToX (std::max (startBeat, endBeat));
+        const float x1 = beatToX (std::min (startBeat, endBeat));
+        const float x2 = beatToX (std::max (startBeat, endBeat));
         g.setColour (colourFor (activeTool).withAlpha (0.45f));
-        g.fillRoundedRectangle (x1, 2.0f, std::max (2.0f, x2 - x1), area.getHeight() - 4.0f, 4.0f);
+        g.fillRoundedRectangle (x1, 2.0f, std::max (2.0f, x2 - x1),
+                                std::max (1.0f, area.getHeight() - 4.0f), 4.0f);
     }
 
+    // Badge REC neu dang thu vocal
+    if (isRecordingVocal && isRecordingVocal())
+    {
+        const juce::Rectangle<float> badge (area.getRight() - 78.0f, 8.0f, 70.0f, 22.0f);
+        g.setColour (juce::Colours::red.withAlpha (0.85f));
+        g.fillRoundedRectangle (badge, 4.0f);
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::Font (11.0f, juce::Font::bold));
+        g.drawText ("REC LIVE", badge, juce::Justification::centred, false);
+    }
+
+    // Playhead
     if (getPlayheadBeat)
     {
-        float phX = beatToX (getPlayheadBeat());
+        const float phX = beatToX (getPlayheadBeat());
         g.setColour (juce::Colours::white);
         g.drawLine (phX, 0.0f, phX, area.getHeight(), 2.0f);
     }
@@ -80,15 +137,23 @@ void WaveformCanvas::paint (juce::Graphics& g)
 
 void WaveformCanvas::mouseDown (const juce::MouseEvent& e)
 {
-    float beat = xToBeat ((float) e.x);
-    if (e.mods.isRightButtonDown()) { if (onRegionRemoved) onRegionRemoved (beat); return; }
-    dragging = true; startBeat = endBeat = beat;
+    const float beat = xToBeat (static_cast<float> (e.x));
+    if (e.mods.isRightButtonDown())
+    {
+        if (onRegionRemoved) onRegionRemoved (beat);
+        repaint();
+        return;
+    }
+
+    dragging = true;
+    startBeat = beat;
+    endBeat = beat;
 }
 
 void WaveformCanvas::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging) return;
-    endBeat = xToBeat ((float) e.x);
+    endBeat = xToBeat (static_cast<float> (e.x));
     repaint();
 }
 
