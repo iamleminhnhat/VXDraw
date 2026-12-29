@@ -166,12 +166,6 @@ void VXDrawAudioProcessorEditor::selectEffect (vxdraw::EffectType effect)
     for (auto& card : effectCards)
         card.activeCard = (card.type == selectedEffect);
 
-    if (auto* param = audioProcessor.apvts.getParameter ("active_effect"))
-    {
-        const float norm = static_cast<float> (static_cast<int> (effect)) / 6.0f;
-        param->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, norm));
-    }
-
     repaint();
 }
 
