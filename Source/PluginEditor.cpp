@@ -4,7 +4,9 @@
 VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    // Ket noi WaveformCanvas voi RegionStore va Processor
+    recordedPeaksCache.fill (0.0f);
+
+    // Ket noi WaveformCanvas voi RegionStore va VocalBuffer
     canvas.loopBeats = VXDrawAudioProcessor::kLoopBeats;
     canvas.onRegionAdded = [this] (float start, float end, EffectType type)
     {
@@ -22,13 +24,25 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     {
         return audioProcessor.getWaveform();
     };
+    canvas.hasRecordedVocal = [this]()
+    {
+        return audioProcessor.getVocalBuffer().hasAudio();
+    };
+    canvas.getRecordedPeaks = [this]() -> const std::array<float, WaveformCanvas::kPoints>&
+    {
+        return recordedPeaksCache;
+    };
+    canvas.isRecordingVocal = [this]()
+    {
+        return audioProcessor.getVocalBuffer().isRecording();
+    };
     canvas.getPlayheadBeat = [this]()
     {
         return audioProcessor.getCurrentPlayheadBeat();
     };
     addAndMakeVisible (canvas);
 
-    auto setupBtn = [this] (juce::TextButton& btn, EffectType type, juce::Colour col)
+    auto setupEffectBtn = [this] (juce::TextButton& btn, EffectType type, juce::Colour col)
     {
         addAndMakeVisible (btn);
         btn.setColour (juce::TextButton::buttonColourId, col.withAlpha (0.28f));
@@ -36,22 +50,51 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
         btn.onClick = [this, type] { canvas.activeTool = type; };
     };
 
-    setupBtn (phoneBtn,   EffectType::Phone,   juce::Colour::fromString ("FFFF8A00"));
-    setupBtn (stutterBtn, EffectType::Stutter, juce::Colour::fromString ("FF29B6F6"));
-    setupBtn (reverseBtn, EffectType::Reverse, juce::Colour::fromString ("FFAB47BC"));
-    setupBtn (throwBtn,   EffectType::Throw,   juce::Colour::fromString ("FF66BB6A"));
+    setupEffectBtn (phoneBtn,   EffectType::Phone,   juce::Colour::fromString ("FFFF8A00"));
+    setupEffectBtn (stutterBtn, EffectType::Stutter, juce::Colour::fromString ("FF29B6F6"));
+    setupEffectBtn (reverseBtn, EffectType::Reverse, juce::Colour::fromString ("FFAB47BC"));
+    setupEffectBtn (throwBtn,   EffectType::Throw,   juce::Colour::fromString ("FF66BB6A"));
 
+    // Nut REC (thu vocal noi bo)
+    addAndMakeVisible (recBtn);
+    recBtn.setClickingTogglesState (true);
+    recBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF3A1D24"));
+    recBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colours::red.withAlpha (0.85f));
+    recBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    recBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    recBtn.onClick = [this]
+    {
+        auto& vb = audioProcessor.getVocalBuffer();
+        if (recBtn.getToggleState())
+            vb.startRecording();
+        else
+            vb.stopRecording();
+
+        vb.copyPeaksTo (recordedPeaksCache);
+        canvas.repaint();
+    };
+
+    // Nut CLEAR (xoa vung to + xoa vocal da thu)
     addAndMakeVisible (clearBtn);
     clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
-    clearBtn.onClick = [this] { audioProcessor.getRegionStore().clear(); canvas.repaint(); };
+    clearBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    clearBtn.onClick = [this]
+    {
+        recBtn.setToggleState (false, juce::dontSendNotification);
+        audioProcessor.getVocalBuffer().clear();
+        audioProcessor.getRegionStore().clear();
+        recordedPeaksCache.fill (0.0f);
+        canvas.repaint();
+    };
 
+    // Nut BYPASS
     addAndMakeVisible (bypassBtn);
     bypassBtn.setClickingTogglesState (true);
     bypassBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
     bypassBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colours::red.withAlpha (0.7f));
     bypassBtn.onClick = [this] { audioProcessor.setBypassed (bypassBtn.getToggleState()); };
 
-    setSize (880, 420);
+    setSize (920, 420);
     startTimerHz (30);
 }
 
@@ -62,6 +105,14 @@ VXDrawAudioProcessorEditor::~VXDrawAudioProcessorEditor()
 
 void VXDrawAudioProcessorEditor::timerCallback()
 {
+    auto& vb = audioProcessor.getVocalBuffer();
+    vb.copyPeaksTo (recordedPeaksCache);
+
+    // Dong bo trang thai nut REC neu buffer tu dung khi day
+    const bool actualRec = vb.isRecording();
+    if (recBtn.getToggleState() != actualRec)
+        recBtn.setToggleState (actualRec, juce::dontSendNotification);
+
     canvas.repaint();
 }
 
@@ -70,11 +121,11 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillAll (juce::Colour::fromString ("FF121216"));
     g.setColour (juce::Colours::white);
     g.setFont (juce::Font (20.0f, juce::Font::bold));
-    g.drawText ("VXDraw", 20, 14, 150, 30, juce::Justification::centredLeft);
+    g.drawText ("VXDraw", 20, 14, 120, 30, juce::Justification::centredLeft);
 
     g.setColour (juce::Colours::grey);
     g.setFont (12.0f);
-    g.drawText ("Left-drag to paint effect  |  Right-click region to delete", 130, 18, 420, 22, juce::Justification::centredLeft);
+    g.drawText ("REC vocal  |  Left-drag to paint  |  Right-click to delete", 125, 18, 460, 22, juce::Justification::centredLeft);
 }
 
 void VXDrawAudioProcessorEditor::resized()
@@ -83,10 +134,13 @@ void VXDrawAudioProcessorEditor::resized()
     canvas.setBounds (getLocalBounds().withTrimmedTop (56).withTrimmedBottom (64).reduced (16, 4));
 
     auto bar = getLocalBounds().removeFromBottom (52).reduced (16, 10);
-    int w = 96;
+    const int w = 92;
     phoneBtn.setBounds   (bar.removeFromLeft (w)); bar.removeFromLeft (8);
     stutterBtn.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (8);
     reverseBtn.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (8);
     throwBtn.setBounds   (bar.removeFromLeft (w)); bar.removeFromLeft (8);
-    clearBtn.setBounds   (bar.removeFromRight (88));
+
+    clearBtn.setBounds (bar.removeFromRight (88));
+    bar.removeFromRight (8);
+    recBtn.setBounds (bar.removeFromRight (88));
 }
