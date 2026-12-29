@@ -17,8 +17,8 @@ public:
     void prepare (double sampleRate);
     bool loadFromFile (const juce::File& file, double targetBpm);
     bool loadFromSamples (const float* left, const float* right,
-        int64_t numSamples, double sourceSampleRate,
-        const juce::String& sourceName, double targetBpm);
+                          int64_t numSamples, double sourceSampleRate,
+                          const juce::String& sourceName, double targetBpm);
     void clear();
 
     bool hasAudio() const { return loaded.load (std::memory_order_acquire); }

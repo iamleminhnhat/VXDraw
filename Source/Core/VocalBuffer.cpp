@@ -26,13 +26,12 @@ bool VocalBuffer::loadFromFile (const juce::File& file, double targetBpm)
     const int64_t totalFileSamples = reader->lengthInSamples;
     const int numChannels = static_cast<int> (std::max<unsigned int> (1, reader->numChannels));
 
-    samplesL.clear();
-    samplesR.clear();
-
+    std::vector<float> tempL;
+    std::vector<float> tempR;
     const size_t reserveHint = static_cast<size_t> (
         std::min<int64_t> (totalFileSamples, static_cast<int64_t> (reader->sampleRate * 120.0)));
-    samplesL.reserve (reserveHint);
-    samplesR.reserve (reserveHint);
+    tempL.reserve (reserveHint);
+    tempR.reserve (reserveHint);
 
     constexpr int kChunk = 65536;
     juce::AudioBuffer<float> chunkBuffer (numChannels, kChunk);
@@ -48,20 +47,34 @@ bool VocalBuffer::loadFromFile (const juce::File& file, double targetBpm)
         const float* srcL = chunkBuffer.getReadPointer (0);
         const float* srcR = numChannels > 1 ? chunkBuffer.getReadPointer (1) : srcL;
 
-        samplesL.insert (samplesL.end(), srcL, srcL + toRead);
-        samplesR.insert (samplesR.end(), srcR, srcR + toRead);
+        tempL.insert (tempL.end(), srcL, srcL + toRead);
+        tempR.insert (tempR.end(), srcR, srcR + toRead);
     }
 
-    const int64_t actualSamples = static_cast<int64_t> (samplesL.size());
-    if (actualSamples <= 0)
+    return loadFromSamples (tempL.data(), tempR.data(),
+                            static_cast<int64_t> (tempL.size()),
+                            reader->sampleRate, file.getFileName(), targetBpm);
+}
+
+bool VocalBuffer::loadFromSamples (const float* left, const float* right,
+                                   int64_t numSamples, double sourceSampleRate,
+                                   const juce::String& sourceName, double targetBpm)
+{
+    if (left == nullptr || numSamples <= 0 || sourceSampleRate <= 0.0)
         return false;
 
-    fileSampleRate = reader->sampleRate;
-    loadedFileName = file.getFileName();
-    totalSamples.store (actualSamples, std::memory_order_release);
+    const float* srcR = (right != nullptr) ? right : left;
+    const size_t n = static_cast<size_t> (numSamples);
+
+    samplesL.assign (left, left + n);
+    samplesR.assign (srcR, srcR + n);
+
+    fileSampleRate = sourceSampleRate;
+    loadedFileName = sourceName.isNotEmpty() ? sourceName : "ARA Track Audio";
+    totalSamples.store (numSamples, std::memory_order_release);
 
     const double safeBpm = targetBpm > 1.0 ? targetBpm : 120.0;
-    const double seconds = static_cast<double> (actualSamples) / fileSampleRate;
+    const double seconds = static_cast<double> (numSamples) / fileSampleRate;
     durationBeats.store (std::max (1.0f, static_cast<float> (seconds * (safeBpm / 60.0))),
                          std::memory_order_release);
 
