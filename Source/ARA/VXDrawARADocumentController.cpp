@@ -35,22 +35,9 @@ void VXDrawARADocumentController::extractAndPushAudio (juce::ARAAudioSource* aud
     // giữ buffer rỗng an toàn (hoặc nối lại sau khi đối chiếu juce_ARAAudioSource.h).
     juce::ignoreUnused (clipName, numChannels);
 }
-#endif
 
-#if JUCE_ARA
-    #if defined (JUCE_CREATE_ARA_FACTORY) && ! defined (VXDRAW_USE_MANUAL_ARA_FACTORY)
-        JUCE_CREATE_ARA_FACTORY (VXDrawARADocumentController,
-                                 VXDrawAudioProcessor,
-                                 "com.vxdraw.ara",
-                                 "VXDraw",
-                                 "1.0.0",
-                                 "VXDraw ARA Document Controller")
-    #elif defined (VXDRAW_USE_MANUAL_ARA_FACTORY)
-        #include <ARA_Library/PlugIn/ARAPlug.h>
-
-        extern "C" JUCE_ARA_EXPORT const ARA::ARAFactory* ARA_CALL createARAFactory()
-        {
-            return juce::ARADocumentControllerBase::createARAFactory<VXDrawARADocumentController>();
-        }
-    #endif
+const ARA::ARAFactory* JUCE_CALLTYPE createARAFactory()
+{
+    return juce::ARADocumentControllerSpecialisation::createARAFactory<VXDrawARADocumentController>();
+}
 #endif
