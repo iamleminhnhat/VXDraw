@@ -19,18 +19,20 @@ jobs:
         with:
           repository: Celemony/ARA_SDK
           path: third_party/ARA_SDK
+          submodules: recursive
 
       - name: Verify ARA SDK layout
         shell: pwsh
         run: |
           $sdk = "${{ github.workspace }}/third_party/ARA_SDK"
           Get-ChildItem $sdk -Depth 2 | Select-Object -ExpandProperty FullName
-          if (Test-Path "$sdk/ARA_API") {
-            Write-Host "--- ARA_API contents ---"
-            Get-ChildItem "$sdk/ARA_API" | Select-Object -First 20 -ExpandProperty Name
+          $hasApi = Test-Path "$sdk/ARA_API"
+          $hasLibDebug = Test-Path "$sdk/ARA_Library/Debug/ARADebug.h"
+          Write-Host "ARA_API=$hasApi | ARADebug.h=$hasLibDebug"
+          if (-not ($hasApi -and $hasLibDebug)) {
+            Write-Error "Missing ARA_API or ARA_Library/Debug/ARADebug.h in $sdk"
+            exit 1
           }
-          Test-Path "$sdk/ARA_API"
-          Test-Path "$sdk/ARA_Library"
 
       - name: Cache JUCE FetchContent & Build
         uses: actions/cache@v4
@@ -38,9 +40,9 @@ jobs:
           path: |
             build/_deps
             build/CMakeFiles
-          key: vxdraw-juce-win-ara-v4-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
+          key: vxdraw-juce-win-ara-v5-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: |
-            vxdraw-juce-win-ara-v4-
+            vxdraw-juce-win-ara-v5-
 
       - name: Configure CMake
         run: cmake -B build -DVXDRAW_ARA_SDK_DIR=${{ github.workspace }}/third_party/ARA_SDK
