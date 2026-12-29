@@ -3,29 +3,6 @@
 #include <algorithm>
 #include <cmath>
 
-#if VXDRAW_HAS_ARA
-VXDrawARAPlaybackRenderer::VXDrawARAPlaybackRenderer (juce::ARAPlaybackRendererHostProxy* hostProxy,
-                                                      VXDrawAudioProcessor& ownerProcessor) noexcept
-    : juce::ARAPlaybackRenderer (hostProxy)
-    , processor (ownerProcessor)
-{
-}
-
-bool VXDrawARAPlaybackRenderer::processBlock (juce::AudioBuffer<float>& buffer,
-                                              juce::AudioProcessor::Realtime realtime,
-                                              const juce::AudioPlayHead::PositionInfo& positionInfo) noexcept
-{
-    if (positionInfo.getBpm().hasValue())
-        processor.currentBpm.store (std::max (1.0, *positionInfo.getBpm()), std::memory_order_release);
-
-    if (positionInfo.getPpqPosition().hasValue())
-        processor.currentPlayheadBeat.store (static_cast<float> (*positionInfo.getPpqPosition()),
-                                             std::memory_order_release);
-
-    return juce::ARAPlaybackRenderer::processBlock (buffer, realtime, positionInfo);
-}
-#endif
-
 VXDrawAudioProcessor::VXDrawAudioProcessor()
     : AudioProcessor (BusesProperties()
         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
@@ -43,127 +20,6 @@ float VXDrawAudioProcessor::getActiveLoopBeats() const
     return kLoopBeats;
 }
 
-bool VXDrawAudioProcessor::isAraActive() const
-{
-#if VXDRAW_HAS_ARA
-    return isBoundToARA();
-#else
-    return false;
-#endif
-}
-
-void VXDrawAudioProcessor::syncAraBindingOnPrepare()
-{
-#if VXDRAW_HAS_ARA
-    if (! isBoundToARA())
-        return;
-
-    prepareToPlayForARA (currentSampleRate, currentBlockSize, getLatencySamples());
-
-    std::lock_guard<std::mutex> lock (pendingAraMutex);
-    if (hasPendingAraAudio)
-        araAudioDirty.store (true, std::memory_order_release);
-#endif
-}
-
-void VXDrawAudioProcessor::pushAraAudioBuffer (const float* left, const float* right,
-                                                 int64_t numSamples, double sampleRate,
-                                                 const juce::String& sourceName)
-{
-    if (left == nullptr || numSamples <= 0 || sampleRate <= 0.0)
-        return;
-
-    const float* srcR = (right != nullptr) ? right : left;
-    const size_t n = static_cast<size_t> (numSamples);
-
-    {
-        std::lock_guard<std::mutex> lock (pendingAraMutex);
-        pendingAraL.assign (left, left + n);
-        pendingAraR.assign (srcR, srcR + n);
-        pendingAraSampleRate = sampleRate;
-        pendingAraName = sourceName.isNotEmpty() ? sourceName : "ARA Track Audio";
-        hasPendingAraAudio = true;
-    }
-
-    araAudioDirty.store (true, std::memory_order_release);
-}
-
-bool VXDrawAudioProcessor::tryLoadFromAraTrack()
-{
-    std::vector<float> localL;
-    std::vector<float> localR;
-    double localSr = 44100.0;
-    juce::String localName;
-
-    {
-        std::lock_guard<std::mutex> lock (pendingAraMutex);
-        if (! hasPendingAraAudio || pendingAraL.empty())
-            return false;
-
-        localL = pendingAraL;
-        localR = pendingAraR;
-        localSr = pendingAraSampleRate;
-        localName = pendingAraName;
-        hasPendingAraAudio = false;
-    }
-
-    const double bpm = currentBpm.load (std::memory_order_acquire);
-    return vocalBuffer.loadFromSamples (localL.data(), localR.data(),
-                                        static_cast<int64_t> (localL.size()),
-                                        localSr, localName, bpm);
-}
-
-bool VXDrawAudioProcessor::renderAraSourceBlock (juce::AudioBuffer<float>& buffer,
-                                                 int numChannels,
-                                                 int numSamples)
-{
-#if VXDRAW_HAS_ARA
-    const auto renderers = getPlaybackRenderers();
-    if (! renderers.empty())
-    {
-        juce::AudioPlayHead::PositionInfo posInfo;
-        if (auto* ph = getPlayHead())
-            if (auto pos = ph->getPosition())
-                posInfo = *pos;
-
-        const auto realtime = isNonRealtime() ? Realtime::no : Realtime::yes;
-        bool renderedAny = false;
-        for (auto* r : renderers)
-            if (r != nullptr && r->processBlock (buffer, realtime, posInfo))
-                renderedAny = true;
-
-        if (renderedAny)
-            return true;
-    }
-
-    std::lock_guard<std::mutex> lock (pendingAraMutex);
-    if (pendingAraL.empty())
-        return false;
-
-    const double bpm = std::max (1.0, currentBpm.load (std::memory_order_acquire));
-    const double sr  = pendingAraSampleRate > 0.0 ? pendingAraSampleRate : currentSampleRate;
-    const double samplesPerBeat = (sr * 60.0) / bpm;
-    const double startBeat = static_cast<double> (currentPlayheadBeat.load (std::memory_order_acquire));
-    const size_t total = pendingAraL.size();
-
-    auto* left  = buffer.getWritePointer (0);
-    auto* right = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const double samplePos = (startBeat + i * (bpm / 60.0) / std::max (1.0, currentSampleRate)) * samplesPerBeat;
-        const size_t idx = static_cast<size_t> (std::fmod (std::max (0.0, samplePos), static_cast<double> (total)));
-        left[i] = pendingAraL[idx];
-        if (right != nullptr)
-            right[i] = pendingAraR.empty() ? pendingAraL[idx] : pendingAraR[idx];
-    }
-    return true;
-#else
-    juce::ignoreUnused (buffer, numChannels, numSamples);
-    return false;
-#endif
-}
-
 void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
@@ -174,8 +30,6 @@ void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     stutterEffect.prepare (currentSampleRate);
     reverseEffect.prepare (currentSampleRate);
     throwEffect.prepare (currentSampleRate);
-
-    syncAraBindingOnPrepare();
 }
 
 void VXDrawAudioProcessor::releaseResources() {}
@@ -226,11 +80,7 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     for (int i = numInputCh; i < numChannels; ++i)
         buffer.clear (i, 0, numSamples);
 
-    const bool araBound = isAraActive();
-    if (araBound)
-        renderAraSourceBlock (buffer, numChannels, numSamples);
-
-    if (isPluginBypassed.load (std::memory_order_acquire) || (! araBound && numInputCh <= 0))
+    if (isPluginBypassed.load (std::memory_order_acquire) || numInputCh <= 0)
     {
         sanitizeBuffer (buffer, numChannels, numSamples);
         return;

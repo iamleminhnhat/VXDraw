@@ -70,7 +70,7 @@ bool VocalBuffer::loadFromSamples (const float* left, const float* right,
     samplesR.assign (srcR, srcR + n);
 
     fileSampleRate = sourceSampleRate;
-    loadedFileName = sourceName.isNotEmpty() ? sourceName : "ARA Track Audio";
+    loadedFileName = sourceName.isNotEmpty() ? sourceName : "Vocal Audio";
     totalSamples.store (numSamples, std::memory_order_release);
 
     const double safeBpm = targetBpm > 1.0 ? targetBpm : 120.0;

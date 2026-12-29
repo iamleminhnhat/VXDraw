@@ -84,17 +84,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     addAndMakeVisible (loadBtn);
     loadBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF1E88E5"));
     loadBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    loadBtn.onClick = [this]
-    {
-        if (audioProcessor.tryLoadFromAraTrack())
-        {
-            applyLoadedVocalViewport();
-            repaint();
-            return;
-        }
-
-        openFileChooser();
-    };
+    loadBtn.onClick = [this] { openFileChooser(); };
 
     addAndMakeVisible (clearBtn);
     clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour::fromString ("FF2B2B36"));
@@ -123,15 +113,9 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
 
     setSize (920, 448);
 
-    audioProcessor.consumeAraAudioDirty();
-    if (audioProcessor.tryLoadFromAraTrack())
-        applyLoadedVocalViewport();
-    else
-    {
-        syncScrollBarRange();
-        refreshVisiblePeaks();
-        updateLockState();
-    }
+    syncScrollBarRange();
+    refreshVisiblePeaks();
+    updateLockState();
 
     startTimerHz (30);
 }
@@ -258,12 +242,6 @@ void VXDrawAudioProcessorEditor::updateLockState()
 
 void VXDrawAudioProcessorEditor::timerCallback()
 {
-    if (audioProcessor.consumeAraAudioDirty() && audioProcessor.tryLoadFromAraTrack())
-    {
-        applyLoadedVocalViewport();
-        repaint();
-    }
-
     canvas.repaint();
 }
 
@@ -280,10 +258,6 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     {
         info = "Loaded: " + vb.getFileName() + "  (" + juce::String (vb.getDurationSeconds(), 1)
              + "s)  |  Scroll/Drag bar  |  Ctrl+Wheel zoom";
-    }
-    else if (audioProcessor.isAraActive())
-    {
-        info = "ARA active: waiting for REAPER item/take audio (use VXDraw FX for Track FX)";
     }
     else
     {
