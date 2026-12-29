@@ -131,10 +131,10 @@ void VXDrawAudioProcessorEditor::openFileChooser()
         juce::File {},
         "*.wav;*.mp3;*.flac;*.aiff;*.aif");
 
-    const auto flags = juce::FileBrowserComponent::openMode
-                     | juce::FileBrowserComponent::canSelectFiles;
+    const auto chooserFlags = juce::FileBrowserComponent::openMode
+                            | juce::FileBrowserComponent::canSelectFiles;
 
-    fileChooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+    fileChooser->launchAsync (chooserFlags, [this] (const juce::FileChooser& fc)
     {
         const auto file = fc.getResult();
         if (file.existsAsFile())
