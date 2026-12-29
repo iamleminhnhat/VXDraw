@@ -1,11 +1,15 @@
+// TapeEffect.h
 #pragma once
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 class TapeEffect
 {
 public:
     void prepare (double sampleRate);
+    void setParameters (int divIndex, double satNorm, double flutterPct,
+                        double agePct, double levelDb, bool bypassed) noexcept;
     void processSample (float& left, float& right, bool active, double bpm);
 
 private:
@@ -14,4 +18,14 @@ private:
     std::array<float, 16384> delayL {};
     std::array<float, 16384> delayR {};
     std::size_t writePos = 0;
+
+    int divIndex = 1;
+    float satDrive = 1.25f;
+    float flutterAmt = 0.25f;
+    float ageAmt = 0.25f;
+    float levelGain = 1.0f;
+    bool bypassed = false;
+    float ageStateL = 0.0f;
+    float ageStateR = 0.0f;
+    uint32_t rng = 0x74617065u;
 };

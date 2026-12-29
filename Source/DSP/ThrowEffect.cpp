@@ -1,26 +1,55 @@
-// Source/DSP/ThrowEffect.cpp
+// ThrowEffect.cpp
 #include "ThrowEffect.h"
 #include <algorithm>
+#include <cmath>
 
 void ThrowEffect::prepare (double sampleRate)
 {
     sr = sampleRate > 0.0 ? sampleRate : 44100.0;
-    size = static_cast<int> (sr * 2.0);
-    bufL.assign (size, 0.0f); bufR.assign (size, 0.0f);
+    size = std::max (256, static_cast<int> (sr * 3.0));
+    bufL.assign (static_cast<size_t> (size), 0.0f);
+    bufR.assign (static_cast<size_t> (size), 0.0f);
     writePos = 0;
+}
+
+void ThrowEffect::setParameters (int divIdx, double lengthV, double repeatsPct,
+                                 double riseDb, double levelDb, bool isBypassed) noexcept
+{
+    divIndex  = std::clamp (divIdx, 0, 4);
+    lengthVal = static_cast<float> (lengthV);
+    feedback  = std::clamp (static_cast<float> (repeatsPct) * 0.01f * 0.90f, 0.0f, 0.90f);
+    riseGain  = std::pow (10.0f, std::clamp (static_cast<float> (riseDb) * 0.25f, -6.0f, 6.0f) / 20.0f);
+    levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
+    bypassed  = isBypassed;
 }
 
 void ThrowEffect::processSample (float dryL, float dryR, float& outL, float& outR, bool active, double bpm)
 {
-    const int delaySamples = std::clamp (static_cast<int> ((60.0 / bpm) * 0.5 * sr), 64, size - 1);
-    const int readPos = (writePos - delaySamples + size) % size;
-    const float delL = bufL[readPos], delR = bufR[readPos];
-    const float send = active ? 0.85f : 0.0f;
+    if (bufL.empty())
+        return;
 
-    bufL[writePos] = dryL * send + delL * 0.45f;
-    bufR[writePos] = dryR * send + delR * 0.45f;
+    const double safeBpm = bpm > 1.0 ? bpm : 120.0;
+    const double beats = (divIndex == 0) ? 1.0
+                       : (divIndex == 1) ? 0.5
+                       : (divIndex == 2) ? 0.25
+                       : (divIndex == 3) ? 0.125
+                       : std::clamp (1.0 - lengthVal * 0.15, 0.125, 2.0);
+
+    const int delaySamples = std::clamp (static_cast<int> ((60.0 / safeBpm) * beats * sr), 64, size - 1);
+    const int readPos = (writePos - delaySamples + size) % size;
+    const float delL = bufL[static_cast<size_t> (readPos)];
+    const float delR = bufR[static_cast<size_t> (readPos)];
+
+    const float send = (active && ! bypassed) ? 0.85f : 0.0f;
+    const float fb   = bypassed ? 0.0f : (feedback * riseGain);
+
+    bufL[static_cast<size_t> (writePos)] = std::clamp (dryL * send + delL * fb, -2.0f, 2.0f);
+    bufR[static_cast<size_t> (writePos)] = std::clamp (dryR * send + delR * fb, -2.0f, 2.0f);
     writePos = (writePos + 1) % size;
 
-    outL += delL * 0.7f;
-    outR += delR * 0.7f;
+    if (active && ! bypassed)
+    {
+        outL += delL * 0.7f * levelGain;
+        outR += delR * 0.7f * levelGain;
+    }
 }

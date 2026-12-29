@@ -143,6 +143,22 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         snapCopy = inspectorStates;
     }
 
+    const auto sPhone   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Phone)];
+    const auto sStutter = snapCopy[static_cast<size_t> (vxdraw::EffectType::Stutter)];
+    const auto sReverse = snapCopy[static_cast<size_t> (vxdraw::EffectType::Reverse)];
+    const auto sThrow   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Throw)];
+    const auto sTape    = snapCopy[static_cast<size_t> (vxdraw::EffectType::Tape)];
+    const auto sDemon   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Demon)];
+    const auto sDoubler = snapCopy[static_cast<size_t> (vxdraw::EffectType::Doubler)];
+
+    phoneEffect.setParameters   (sPhone.primaryValue, sPhone.bottomValues[0], sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
+    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sStutter.bottomValues[2], sStutter.bypassed);
+    reverseEffect.setParameters (sReverse.divIndex, sReverse.primaryValue, sReverse.bottomValues[0], sReverse.bottomValues[1], sReverse.bottomValues[2], sReverse.bypassed);
+    throwEffect.setParameters   (sThrow.divIndex,   sThrow.primaryValue,   sThrow.bottomValues[0],   sThrow.bottomValues[1],   sThrow.bottomValues[2],   sThrow.bypassed);
+    tapeEffect.setParameters    (sTape.divIndex,    sTape.primaryValue,    sTape.bottomValues[0],    sTape.bottomValues[1],    sTape.bottomValues[2],    sTape.bypassed);
+    demonEffect.setParameters   (sDemon.divIndex,   sDemon.primaryValue,   sDemon.bottomValues[0],   sDemon.bottomValues[1],   sDemon.bottomValues[2],   sDemon.bypassed);
+    doublerEffect.setParameters (sDoubler.divIndex, sDoubler.primaryValue, sDoubler.bottomValues[0], sDoubler.bottomValues[1], sDoubler.bottomValues[2], sDoubler.bypassed);
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float curBeat = static_cast<float> (
@@ -167,18 +183,28 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float fxL = dryL;
             float fxR = dryR;
 
-            phoneEffect.processSample   (fxL, fxR, ev.type == EffectType::Phone   && ! fxSnap.bypassed);
-            stutterEffect.processSample (fxL, fxR, ev.type == EffectType::Stutter && ! fxSnap.bypassed, bpm);
-            reverseEffect.processSample (fxL, fxR, ev.type == EffectType::Reverse && ! fxSnap.bypassed);
-            throwEffect.processSample   (dryL, dryR, fxL, fxR, ev.type == EffectType::Throw && ! fxSnap.bypassed, bpm);
-            tapeEffect.processSample    (fxL, fxR, ev.type == EffectType::Tape    && ! fxSnap.bypassed, bpm);
-            demonEffect.processSample   (fxL, fxR, ev.type == EffectType::Demon   && ! fxSnap.bypassed);
-            doublerEffect.processSample (fxL, fxR, ev.type == EffectType::Doubler && ! fxSnap.bypassed);
+            const bool runPhone   = (ev.type == EffectType::Phone   && ! sPhone.bypassed);
+            const bool runStutter = (ev.type == EffectType::Stutter && ! sStutter.bypassed);
+            const bool runReverse = (ev.type == EffectType::Reverse && ! sReverse.bypassed);
+            const bool runThrow   = (ev.type == EffectType::Throw   && ! sThrow.bypassed);
+            const bool runTape    = (ev.type == EffectType::Tape    && ! sTape.bypassed);
+            const bool runDemon   = (ev.type == EffectType::Demon   && ! sDemon.bypassed);
+            const bool runDoubler = (ev.type == EffectType::Doubler && ! sDoubler.bypassed);
 
-            const float fxLevelGain = juce::Decibels::decibelsToGain (
-                std::clamp (static_cast<float> (fxSnap.bottomValues[2]), -24.0f, 12.0f));
-            fxL *= fxLevelGain;
-            fxR *= fxLevelGain;
+            phoneEffect.processSample   (fxL, fxR, runPhone);
+            stutterEffect.processSample (fxL, fxR, runStutter, bpm);
+            reverseEffect.processSample (fxL, fxR, runReverse);
+
+            if (ev.type == EffectType::Throw)
+            {
+                fxL = 0.0f;
+                fxR = 0.0f;
+            }
+            throwEffect.processSample   (dryL, dryR, fxL, fxR, runThrow, bpm);
+
+            tapeEffect.processSample    (fxL, fxR, runTape, bpm);
+            demonEffect.processSample   (fxL, fxR, runDemon);
+            doublerEffect.processSample (fxL, fxR, runDoubler);
 
             const float mix = std::clamp (ev.wetMix, 0.0f, 1.0f);
             if (! activeEffectBypassed && mix > 0.0f)
