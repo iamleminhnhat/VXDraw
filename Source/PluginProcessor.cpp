@@ -20,6 +20,13 @@ float VXDrawAudioProcessor::getActiveLoopBeats() const
     return kLoopBeats;
 }
 
+bool VXDrawAudioProcessor::tryLoadFromAraTrack()
+{
+    // TODO: Gắn ARA DocumentController / AudioSource thật để đọc clip từ track
+    // và nạp vào vocalBuffer rồi trả về true.
+    return false;
+}
+
 void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
