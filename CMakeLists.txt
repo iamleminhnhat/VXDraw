@@ -71,6 +71,14 @@ target_sources(VXDraw PRIVATE
     Source/UI/WaveformCanvas.cpp
 )
 
+if(VXDRAW_BUILD_ARA)
+    target_include_directories(VXDraw PRIVATE
+        "${VXDRAW_ARA_SDK_DIR_NORM}"
+        "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API"
+        "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_Library"
+    )
+endif()
+
 target_compile_definitions(VXDraw PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

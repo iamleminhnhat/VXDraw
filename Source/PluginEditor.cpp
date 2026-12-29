@@ -123,7 +123,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
 
     setSize (920, 448);
 
-    // Tự nạp nếu ARA đã đẩy sẵn buffer trước khi mở GUI
     audioProcessor.consumeAraAudioDirty();
     if (audioProcessor.tryLoadFromAraTrack())
         applyLoadedVocalViewport();
@@ -241,16 +240,21 @@ void VXDrawAudioProcessorEditor::scrollBarMoved (juce::ScrollBar* scrollBarThatH
 
 void VXDrawAudioProcessorEditor::updateLockState()
 {
-    const bool unlocked = audioProcessor.getVocalBuffer().canUseEffects();
-    const float alpha = unlocked ? 1.0f : 0.35f;
-
-    for (auto* b : { &phoneBtn, &stutterBtn, &reverseBtn, &throwBtn,
-                     &zoomInBtn, &zoomOutBtn, &fitBtn, &bypassBtn, &clearBtn })
+    // Giữ các nút FX realtime luôn bật để hoạt động kiểu Auto-Tune ngay cả khi chưa có vocal buffer
+    for (auto* b : { &phoneBtn, &stutterBtn, &reverseBtn, &throwBtn, &bypassBtn })
     {
-        b->setEnabled (unlocked);
+        b->setEnabled (true);
+        b->setAlpha (1.0f);
+    }
+
+    const bool hasAudio = audioProcessor.getVocalBuffer().hasAudio();
+    const float alpha = hasAudio ? 1.0f : 0.45f;
+    for (auto* b : { &zoomInBtn, &zoomOutBtn, &fitBtn, &clearBtn })
+    {
+        b->setEnabled (hasAudio);
         b->setAlpha (alpha);
     }
-    hScrollBar.setEnabled (unlocked);
+    hScrollBar.setEnabled (hasAudio);
 }
 
 void VXDrawAudioProcessorEditor::timerCallback()
@@ -277,11 +281,11 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     }
     else if (audioProcessor.isAraActive())
     {
-        info = "ARA active: waiting for track audio (or click LOAD VOCAL / drop file)";
+        info = "ARA active: realtime FX ready (attach plugin to item/take in REAPER to auto-load)";
     }
     else
     {
-        info = "Load vocal file (or drag & drop) to unlock tools";
+        info = "Realtime FX ready (load/drop vocal for waveform editing)";
     }
 
     g.setColour (juce::Colours::grey);

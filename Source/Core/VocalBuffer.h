@@ -22,7 +22,7 @@ public:
     void clear();
 
     bool hasAudio() const { return loaded.load (std::memory_order_acquire); }
-    bool canUseEffects() const { return hasAudio(); }
+    bool canUseEffects() const { return true; }
     int64_t getNumSamples() const { return totalSamples.load (std::memory_order_acquire); }
     double getSampleRate() const { return fileSampleRate; }
     double getDurationSeconds() const;
