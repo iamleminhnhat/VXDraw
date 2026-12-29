@@ -283,7 +283,9 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (outSliderRect.toFloat().withWidth (outSliderRect.getWidth() * outNorm), 3.0f);
 
     g.setColour (juce::Colours::white);
-    g.drawText (juce::String (outGainDb, 1) + " dB", outSliderRect.getRight() + 10, outSliderRect.getY() - 4, 60, 20);
+    g.drawText (juce::String (outGainDb, 1) + " dB",
+                outSliderRect.getRight() + 10, outSliderRect.getY() - 4, 60, 20,
+                juce::Justification::centredLeft);
 
     for (auto r : { saveBtnRect, moreBtnRect })
     {
