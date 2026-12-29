@@ -3,9 +3,6 @@ name: Build VXDraw VST3
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
   workflow_dispatch: {}
 
 jobs:
@@ -17,33 +14,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.6
-
       - name: Cache JUCE FetchContent
         uses: actions/cache@v4
         with:
           path: build/_deps
-          key: vxdraw-juce-${{ runner.os }}-8.0.4-${{ hashFiles('CMakeLists.txt', '.github/workflows/build.yml') }}
+          key: vxdraw-juce-deps-${{ runner.os }}-8.0.4-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: |
-            vxdraw-juce-${{ runner.os }}-8.0.4-
+            vxdraw-juce-deps-${{ runner.os }}-8.0.4-
 
-      - name: Configure CMake (Ninja + sccache)
+      - name: Configure CMake
         shell: pwsh
         run: |
-          cmake -B build -G "Ninja" `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          if (Test-Path "build/CMakeCache.txt") { Remove-Item "build/CMakeCache.txt" -Force }
+          if (Test-Path "build/CMakeFiles") { Remove-Item "build/CMakeFiles" -Recurse -Force }
+          cmake -B build
 
-      - name: Build VXDraw VST3
+      - name: Build VXDraw VST3 (Parallel)
         run: cmake --build build --config Release --target VXDraw_VST3 --parallel
-
-      - name: sccache stats
-        run: sccache --show-stats
 
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VXDraw-VST3-windows-latest
-          path: build/VXDraw_artefacts/Release/VST3/*.vst3
+          path: build/VXDraw_artefacts/Release/VST3/

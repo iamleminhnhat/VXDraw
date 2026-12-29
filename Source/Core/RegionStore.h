@@ -1,4 +1,5 @@
 #pragma once
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 
 enum class EffectType
@@ -7,7 +8,10 @@ enum class EffectType
     Phone,
     Stutter,
     Reverse,
-    Throw
+    Throw,
+    Tape,
+    Demon,
+    Doubler
 };
 
 enum class CurveShape
@@ -27,19 +31,19 @@ struct EffectRegion
     float endBeat = 0.0f;
 
     CurveShape curveShape = CurveShape::SCurve;
-    float curveAmount = 0.5f;     // [-1.0, 1.0] điều chỉnh độ cong/dốc
-    float fadeInBeats = 0.125f;   // fade vào đầu vùng (beats)
-    float fadeOutBeats = 0.125f;  // fade ra cuối vùng (beats)
-    float wetMix = 1.0f;          // [0.0, 1.0] cường độ hiệu ứng
-    bool layerWithDry = false;    // false = thiên wet/replace, true = trộn lớp
+    float curveAmount = 0.5f;     // [-1.0, 1.0] dieu chinh do cong/doc
+    float fadeInBeats = 0.125f;   // fade vao dau vung (beats)
+    float fadeOutBeats = 0.125f;  // fade ra cuoi vung (beats)
+    float wetMix = 1.0f;          // [0.0, 1.0] cuong do hieu ung
+    bool layerWithDry = false;    // false = thien wet/replace, true = tron lop
 };
 
 struct RegionEval
 {
     int regionIndex = -1;
     EffectType type = EffectType::None;
-    float envelope = 0.0f; // [0.0, 1.0] đã áp curve + fade
-    float wetMix = 0.0f;   // envelope * region.wetMix
+    float envelope = 0.0f; // [0.0, 1.0] da ap curve + fade
+    float wetMix = 0.0f;   // envelope * region.wetMix * cardMix
     bool layerWithDry = false;
 };
 
@@ -65,14 +69,22 @@ public:
     int findIndexAt (float beat) const;
     bool copyStyle (int sourceIndex, int targetIndex);
 
+    void setEffectMix (EffectType type, float mix);
+    float getEffectMix (EffectType type) const;
+    void applyMixToRegionsOfType (EffectType type, float mix);
+
     EffectType getEffectAt (float beat) const;
     RegionEval evaluateAt (float beat) const;
 
+    std::array<EffectRegion, kMaxRegions> snapshotAll() const;
     const std::array<EffectRegion, kMaxRegions>& getAll() const { return regions; }
 
 private:
+    static int toMixSlot (EffectType type);
     static float shapeCurve (float t, CurveShape shape, float amount);
     static float computeEnvelope (const EffectRegion& r, float beat);
 
+    mutable juce::SpinLock lock;
     std::array<EffectRegion, kMaxRegions> regions {};
+    std::array<float, 8> cardMix {{ 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }};
 };

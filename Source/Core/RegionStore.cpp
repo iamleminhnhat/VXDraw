@@ -2,8 +2,15 @@
 #include <algorithm>
 #include <cmath>
 
+int RegionStore::toMixSlot (EffectType type)
+{
+    const int idx = static_cast<int> (type);
+    return (idx >= 0 && idx < 8) ? idx : 0;
+}
+
 void RegionStore::clear()
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
     for (auto& r : regions)
         r = EffectRegion {};
 }
@@ -12,6 +19,8 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
 {
     if (type == EffectType::None)
         return -1;
+
+    const juce::SpinLock::ScopedLockType sl (lock);
 
     const float limit = std::max (kMinDurationBeats, maxBeats);
     float s = std::min (startBeat, endBeat);
@@ -26,6 +35,8 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
     if (e <= s)
         return -1;
 
+    const float defaultMix = cardMix[static_cast<size_t> (toMixSlot (type))];
+
     for (int i = 0; i < kMaxRegions; ++i)
     {
         auto& slot = regions[static_cast<size_t> (i)];
@@ -36,6 +47,7 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
             slot.type = type;
             slot.startBeat = s;
             slot.endBeat = e;
+            slot.wetMix = defaultMix;
 
             if (type == EffectType::Reverse)
             {
@@ -59,6 +71,7 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
 
 void RegionStore::removeAt (float beat)
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
     const int idx = findIndexAt (beat);
     if (idx >= 0)
         regions[static_cast<size_t> (idx)] = EffectRegion {};
@@ -66,6 +79,8 @@ void RegionStore::removeAt (float beat)
 
 bool RegionStore::updateBounds (int index, float newStartBeat, float newEndBeat, float maxBeats)
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
+
     if (index < 0 || index >= kMaxRegions)
         return false;
 
@@ -97,6 +112,8 @@ bool RegionStore::setEnvelope (int index,
                                float wetMix,
                                bool layerWithDry)
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
+
     if (index < 0 || index >= kMaxRegions)
         return false;
 
@@ -128,6 +145,8 @@ int RegionStore::findIndexAt (float beat) const
 
 bool RegionStore::copyStyle (int sourceIndex, int targetIndex)
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
+
     if (sourceIndex < 0 || sourceIndex >= kMaxRegions
      || targetIndex < 0 || targetIndex >= kMaxRegions
      || sourceIndex == targetIndex)
@@ -148,8 +167,34 @@ bool RegionStore::copyStyle (int sourceIndex, int targetIndex)
     return true;
 }
 
+void RegionStore::setEffectMix (EffectType type, float mix)
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    cardMix[static_cast<size_t> (toMixSlot (type))] = std::clamp (mix, 0.0f, 1.0f);
+}
+
+float RegionStore::getEffectMix (EffectType type) const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return cardMix[static_cast<size_t> (toMixSlot (type))];
+}
+
+void RegionStore::applyMixToRegionsOfType (EffectType type, float mix)
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    const float clamped = std::clamp (mix, 0.0f, 1.0f);
+    cardMix[static_cast<size_t> (toMixSlot (type))] = clamped;
+
+    for (auto& r : regions)
+    {
+        if (r.active && r.type == type)
+            r.wetMix = clamped;
+    }
+}
+
 EffectType RegionStore::getEffectAt (float beat) const
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
     const int idx = findIndexAt (beat);
     if (idx < 0)
         return EffectType::None;
@@ -180,7 +225,6 @@ float RegionStore::shapeCurve (float t, CurveShape shape, float amount)
             break;
     }
 
-    // Kéo amount > 0 làm đường cong nổi hơn, amount < 0 làm lõm hơn
     const float bend = std::clamp (amount, -1.0f, 1.0f) * 0.35f;
     const float shaped = base + bend * (base - base * base);
     return std::clamp (shaped, 0.0f, 1.0f);
@@ -211,18 +255,26 @@ float RegionStore::computeEnvelope (const EffectRegion& r, float beat)
 
 RegionEval RegionStore::evaluateAt (float beat) const
 {
+    const juce::SpinLock::ScopedLockType sl (lock);
     const int idx = findIndexAt (beat);
     if (idx < 0)
         return {};
 
     const auto& r = regions[static_cast<size_t> (idx)];
     const float env = computeEnvelope (r, beat);
+    const float cardScale = cardMix[static_cast<size_t> (toMixSlot (r.type))];
 
     RegionEval out;
     out.regionIndex  = idx;
     out.type         = r.type;
     out.envelope     = env;
-    out.wetMix       = env * r.wetMix;
+    out.wetMix       = std::clamp (env * r.wetMix * cardScale, 0.0f, 1.0f);
     out.layerWithDry = r.layerWithDry;
     return out;
+}
+
+std::array<EffectRegion, RegionStore::kMaxRegions> RegionStore::snapshotAll() const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return regions;
 }

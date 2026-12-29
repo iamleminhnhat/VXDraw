@@ -6,6 +6,9 @@
 #include "DSP/StutterEffect.h"
 #include "DSP/ReverseEffect.h"
 #include "DSP/ThrowEffect.h"
+#include "DSP/TapeEffect.h"
+#include "DSP/DemonEffect.h"
+#include "DSP/DoublerEffect.h"
 #include <atomic>
 
 class VXDrawAudioProcessor : public juce::AudioProcessor
@@ -49,6 +52,12 @@ public:
     void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass, std::memory_order_release); }
     bool getBypassed() const { return isPluginBypassed.load (std::memory_order_acquire); }
 
+    void setWetSolo (bool shouldSolo) { isWetSolo.store (shouldSolo, std::memory_order_release); }
+    bool getWetSolo() const { return isWetSolo.load (std::memory_order_acquire); }
+
+    void setOutputGainDb (float gainDb) { outputGainDb.store (gainDb, std::memory_order_release); }
+    float getOutputGainDb() const { return outputGainDb.load (std::memory_order_acquire); }
+
 private:
     static void sanitizeBuffer (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept;
 
@@ -58,6 +67,8 @@ private:
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
     std::atomic<bool> isPluginBypassed { false };
+    std::atomic<bool> isWetSolo { false };
+    std::atomic<float> outputGainDb { 0.0f };
 
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
@@ -66,6 +77,9 @@ private:
     StutterEffect stutterEffect;
     ReverseEffect reverseEffect;
     ThrowEffect   throwEffect;
+    TapeEffect    tapeEffect;
+    DemonEffect   demonEffect;
+    DoublerEffect doublerEffect;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VXDrawAudioProcessor)
 };

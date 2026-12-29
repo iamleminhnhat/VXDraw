@@ -30,6 +30,9 @@ void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     stutterEffect.prepare (currentSampleRate);
     reverseEffect.prepare (currentSampleRate);
     throwEffect.prepare (currentSampleRate);
+    tapeEffect.prepare (currentSampleRate);
+    demonEffect.prepare (currentSampleRate);
+    doublerEffect.prepare (currentSampleRate);
 }
 
 void VXDrawAudioProcessor::releaseResources() {}
@@ -115,6 +118,9 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return;
 
     const bool unlocked = vocalBuffer.canUseEffects();
+    const bool soloWet  = isWetSolo.load (std::memory_order_acquire);
+    const float outGain = juce::Decibels::decibelsToGain (
+        std::clamp (outputGainDb.load (std::memory_order_acquire), -24.0f, 12.0f));
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -141,20 +147,36 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             stutterEffect.processSample (fxL, fxR, ev.type == EffectType::Stutter, bpm);
             reverseEffect.processSample (fxL, fxR, ev.type == EffectType::Reverse);
             throwEffect.processSample   (dryL, dryR, fxL, fxR, ev.type == EffectType::Throw, bpm);
+            tapeEffect.processSample    (fxL, fxR, ev.type == EffectType::Tape, bpm);
+            demonEffect.processSample   (fxL, fxR, ev.type == EffectType::Demon);
+            doublerEffect.processSample (fxL, fxR, ev.type == EffectType::Doubler);
 
             const float mix = std::clamp (ev.wetMix, 0.0f, 1.0f);
             if (ev.type != EffectType::None && mix > 0.0f)
             {
-                const float dryGain = ev.layerWithDry ? std::max (0.35f, 1.0f - mix * 0.65f)
-                                                      : (1.0f - mix);
-                outL = dryL * dryGain + fxL * mix;
-                outR = dryR * dryGain + fxR * mix;
+                if (soloWet)
+                {
+                    outL = fxL * mix;
+                    outR = fxR * mix;
+                }
+                else
+                {
+                    const float dryGain = ev.layerWithDry ? std::max (0.35f, 1.0f - mix * 0.65f)
+                                                          : (1.0f - mix);
+                    outL = dryL * dryGain + fxL * mix;
+                    outR = dryR * dryGain + fxR * mix;
+                }
+            }
+            else if (soloWet)
+            {
+                outL = 0.0f;
+                outR = 0.0f;
             }
         }
 
-        left[i] = outL;
+        left[i] = outL * outGain;
         if (numChannels > 1)
-            right[i] = outR;
+            right[i] = outR * outGain;
     }
 
     sanitizeBuffer (buffer, numChannels, numSamples);
@@ -173,6 +195,8 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::ValueTree state ("VXDrawState");
     state.setProperty ("bypassed", getBypassed(), nullptr);
+    state.setProperty ("wetSolo", getWetSolo(), nullptr);
+    state.setProperty ("outputGainDb", getOutputGainDb(), nullptr);
 
     juce::ValueTree regionsTree ("Regions");
     const auto& allRegions = regionStore.getAll();
@@ -214,6 +238,8 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
             return;
 
         setBypassed (static_cast<bool> (state.getProperty ("bypassed", false)));
+        setWetSolo (static_cast<bool> (state.getProperty ("wetSolo", false)));
+        setOutputGainDb (static_cast<float> (state.getProperty ("outputGainDb", 0.0)));
 
         regionStore.clear();
         const auto regionsTree = state.getChildWithName ("Regions");
