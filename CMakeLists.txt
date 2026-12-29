@@ -14,14 +14,15 @@ FetchContent_MakeAvailable(JUCE)
 
 set(VXDRAW_ARA_SDK_DIR "" CACHE PATH "Path to Celemony ARA SDK")
 file(TO_CMAKE_PATH "${VXDRAW_ARA_SDK_DIR}" VXDRAW_ARA_SDK_DIR_NORM)
-set(VXDRAW_ARA_HEADER "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API/ARAInterface.h")
 
-if(VXDRAW_ARA_SDK_DIR_NORM AND EXISTS "${VXDRAW_ARA_HEADER}")
+if(VXDRAW_ARA_SDK_DIR_NORM
+   AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_API"
+   AND EXISTS "${VXDRAW_ARA_SDK_DIR_NORM}/ARA_Library")
     juce_set_ara_sdk_path("${VXDRAW_ARA_SDK_DIR_NORM}")
     set(VXDRAW_BUILD_ARA ON)
 else()
     set(VXDRAW_BUILD_ARA OFF)
-    message(WARNING "VXDraw ARA header not found: ${VXDRAW_ARA_HEADER}")
+    message(WARNING "VXDraw ARA SDK folders not found under: ${VXDRAW_ARA_SDK_DIR_NORM}")
 endif()
 
 message(STATUS "VXDraw ARA SDK dir: ${VXDRAW_ARA_SDK_DIR_NORM}")
