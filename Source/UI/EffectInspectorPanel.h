@@ -5,6 +5,8 @@
 #include <array>
 #include <vector>
 
+class VXDrawAudioProcessor;
+
 namespace vxdraw
 {
 
@@ -48,7 +50,7 @@ struct EffectProfile
 class ArcKnobComponent : public juce::Component
 {
 public:
-    ArcKnobComponent (juce::AudioProcessorValueTreeState& state, bool isPrimary);
+    ArcKnobComponent (juce::AudioProcessorValueTreeState* state, bool isPrimary);
 
     void bindParameter (const EffectKnobSpec& spec);
     void stepValue (int direction);
@@ -61,7 +63,7 @@ public:
     void setValueNormalized (double norm, bool notify = true);
 
 private:
-    juce::AudioProcessorValueTreeState& apvts;
+    juce::AudioProcessorValueTreeState* apvts = nullptr;
     bool primary = false;
     EffectKnobSpec spec;
     double currentValue = 0.5;
@@ -76,7 +78,8 @@ class EffectInspectorPanel : public juce::Component,
                              private juce::Timer
 {
 public:
-    explicit EffectInspectorPanel (juce::AudioProcessorValueTreeState& state);
+    explicit EffectInspectorPanel (VXDrawAudioProcessor& processor,
+                                   juce::AudioProcessorValueTreeState* state = nullptr);
     ~EffectInspectorPanel() override = default;
 
     void setActiveEffect (EffectType effect);
@@ -88,7 +91,8 @@ public:
 private:
     enum class TopTab { Presets, Edit, More };
 
-    juce::AudioProcessorValueTreeState& apvts;
+    VXDrawAudioProcessor& processor;
+    juce::AudioProcessorValueTreeState* apvts = nullptr;
     EffectType activeEffect = EffectType::Throw;
     TopTab currentTab = TopTab::Edit;
 
@@ -101,7 +105,7 @@ private:
     juce::ToggleButton wetSoloBtn  { "WET SOLO" };
 
     std::array<juce::TextButton, 5> divButtons;
-    int selectedDivIndex = 1; // 1/8
+    int selectedDivIndex = 1;
 
     ArcKnobComponent primaryKnob;
     juce::TextButton minusBtn { "-" };
@@ -109,7 +113,6 @@ private:
 
     std::array<ArcKnobComponent, 3> bottomKnobs;
 
-    // Tab Presets & More
     juce::ListBox presetList;
     juce::TextButton applyPresetBtn { "APPLY PRESET" };
     juce::TextButton resetEffectBtn { "RESET EFFECT" };
@@ -131,7 +134,7 @@ private:
     void switchTab (TopTab tab);
     void updateTopTabStyles();
     void updateDivButtonStyles();
-    void syncFromApvts();
+    void syncFromState();
     void applyPreset (int index);
     void resetCurrentEffect();
     void stylePillButton (juce::Button& btn, bool active, bool accentGold = true);

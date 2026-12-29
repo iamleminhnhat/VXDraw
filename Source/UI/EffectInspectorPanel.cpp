@@ -1,4 +1,5 @@
 #include "EffectInspectorPanel.h"
+#include "../PluginProcessor.h"
 #include <algorithm>
 #include <cmath>
 
@@ -36,7 +37,7 @@ juce::String formatDivisionLabel (int idx)
 // ArcKnobComponent
 //==============================================================================
 
-ArcKnobComponent::ArcKnobComponent (juce::AudioProcessorValueTreeState& state, bool isPrimary)
+ArcKnobComponent::ArcKnobComponent (juce::AudioProcessorValueTreeState* state, bool isPrimary)
     : apvts (state), primary (isPrimary)
 {
     setRepaintsOnMouseActivity (true);
@@ -45,15 +46,17 @@ ArcKnobComponent::ArcKnobComponent (juce::AudioProcessorValueTreeState& state, b
 void ArcKnobComponent::bindParameter (const EffectKnobSpec& newSpec)
 {
     spec = newSpec;
-    if (auto* param = apvts.getParameter (spec.paramId))
+    if (apvts != nullptr)
     {
-        const double norm = static_cast<double> (param->getValue());
-        currentValue = spec.minVal + norm * (spec.maxVal - spec.minVal);
+        if (auto* param = apvts->getParameter (spec.paramId))
+        {
+            const double norm = static_cast<double> (param->getValue());
+            currentValue = spec.minVal + norm * (spec.maxVal - spec.minVal);
+            repaint();
+            return;
+        }
     }
-    else
-    {
-        currentValue = spec.defaultVal;
-    }
+    currentValue = spec.defaultVal;
     repaint();
 }
 
@@ -86,9 +89,9 @@ void ArcKnobComponent::setValueNormalized (double norm, bool notify)
 
     currentValue = juce::jlimit (spec.minVal, spec.maxVal, raw);
 
-    if (notify)
+    if (notify && apvts != nullptr)
     {
-        if (auto* param = apvts.getParameter (spec.paramId))
+        if (auto* param = apvts->getParameter (spec.paramId))
         {
             const float outNorm = (spec.maxVal > spec.minVal)
                 ? static_cast<float> ((currentValue - spec.minVal) / (spec.maxVal - spec.minVal))
@@ -143,7 +146,7 @@ void ArcKnobComponent::paint (juce::Graphics& g)
     }
 
     g.setColour (kTextMain);
-    g.setFont (juce::Font (primary ? 34.0f : 17.0f, juce::Font::bold));
+    g.setFont (juce::Font (juce::FontOptions (primary ? 34.0f : 17.0f).withStyle ("Bold")));
     const auto valRect = juce::Rectangle<float> (centre.x - radius * 0.85f,
                                                  centre.y - (primary ? 24.0f : 14.0f),
                                                  radius * 1.7f,
@@ -151,7 +154,7 @@ void ArcKnobComponent::paint (juce::Graphics& g)
     g.drawFittedText (formatValueText(), valRect.toNearestInt(), juce::Justification::centred, 1);
 
     g.setColour (kTextMuted);
-    g.setFont (juce::Font (primary ? 12.0f : 9.5f, juce::Font::bold));
+    g.setFont (juce::Font (juce::FontOptions (primary ? 12.0f : 9.5f).withStyle ("Bold")));
     const auto lblRect = juce::Rectangle<float> (centre.x - radius * 0.85f,
                                                  centre.y + (primary ? 16.0f : 8.0f),
                                                  radius * 1.7f,
@@ -163,8 +166,9 @@ void ArcKnobComponent::mouseDown (const juce::MouseEvent& e)
 {
     dragStartY = e.position.y;
     dragStartVal = getNormalized();
-    if (auto* param = apvts.getParameter (spec.paramId))
-        param->beginChangeGesture();
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (spec.paramId))
+            param->beginChangeGesture();
 }
 
 void ArcKnobComponent::mouseDrag (const juce::MouseEvent& e)
@@ -180,8 +184,9 @@ void ArcKnobComponent::mouseDoubleClick (const juce::MouseEvent&)
         ? (spec.defaultVal - spec.minVal) / (spec.maxVal - spec.minVal)
         : 0.0;
     setValueNormalized (defNorm, true);
-    if (auto* param = apvts.getParameter (spec.paramId))
-        param->endChangeGesture();
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (spec.paramId))
+            param->endChangeGesture();
 }
 
 //==============================================================================
@@ -203,7 +208,7 @@ void EffectInspectorPanel::PresetModel::paintListBoxItem (int rowNumber, juce::G
 
     g.fillAll (rowIsSelected ? kGoldTint : kBtnSurface);
     g.setColour (rowIsSelected ? kGoldText : kTextMain);
-    g.setFont (juce::Font (13.0f, juce::Font::bold));
+    g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
     g.drawText (profile.presets[static_cast<size_t> (rowNumber)].first,
                 12, 0, width - 24, height, juce::Justification::centredLeft);
 }
@@ -217,8 +222,10 @@ void EffectInspectorPanel::PresetModel::listBoxItemClicked (int row, const juce:
 // EffectInspectorPanel
 //==============================================================================
 
-EffectInspectorPanel::EffectInspectorPanel (juce::AudioProcessorValueTreeState& state)
-    : apvts (state),
+EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
+                                           juce::AudioProcessorValueTreeState* state)
+    : processor (proc),
+      apvts (state),
       primaryKnob (state, true),
       bottomKnobs { ArcKnobComponent (state, false),
                     ArcKnobComponent (state, false),
@@ -238,10 +245,13 @@ EffectInspectorPanel::EffectInspectorPanel (juce::AudioProcessorValueTreeState& 
     wetSoloBtn.setClickingTogglesState (true);
     wetSoloBtn.onClick = [this]
     {
+        const bool enabled = wetSoloBtn.getToggleState();
+        processor.setWetSolo (enabled);
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
-        if (auto* param = apvts.getParameter (profile.wetSoloParamId))
-            param->setValueNotifyingHost (wetSoloBtn.getToggleState() ? 1.0f : 0.0f);
-        stylePillButton (wetSoloBtn, wetSoloBtn.getToggleState(), false);
+        if (apvts != nullptr)
+            if (auto* param = apvts->getParameter (profile.wetSoloParamId))
+                param->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
+        stylePillButton (wetSoloBtn, enabled, false);
     };
 
     for (int i = 0; i < 5; ++i)
@@ -253,8 +263,9 @@ EffectInspectorPanel::EffectInspectorPanel (juce::AudioProcessorValueTreeState& 
             selectedDivIndex = i;
             updateDivButtonStyles();
             const auto& profile = profiles[static_cast<size_t> (activeEffect)];
-            if (auto* param = apvts.getParameter (profile.divParamId))
-                param->setValueNotifyingHost (static_cast<float> (i) / 4.0f);
+            if (apvts != nullptr)
+                if (auto* param = apvts->getParameter (profile.divParamId))
+                    param->setValueNotifyingHost (static_cast<float> (i) / 4.0f);
         };
     }
 
@@ -289,7 +300,6 @@ EffectInspectorPanel::EffectInspectorPanel (juce::AudioProcessorValueTreeState& 
 
 void EffectInspectorPanel::buildProfiles()
 {
-    // 0. PHONE
     profiles[0] = {
         EffectType::Phone, "PHONE",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "phone_div", "phone_wet_solo",
@@ -305,7 +315,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 1. STUTTER
     profiles[1] = {
         EffectType::Stutter, "STUTTER",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "stutter_div", "stutter_wet_solo",
@@ -321,7 +330,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 2. REVERSE
     profiles[2] = {
         EffectType::Reverse, "REVERSE",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "reverse_div", "reverse_wet_solo",
@@ -337,7 +345,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 3. THROW (khop anh mau)
     profiles[3] = {
         EffectType::Throw, "THROW",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "throw_div", "throw_wet_solo",
@@ -353,7 +360,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 4. TAPE
     profiles[4] = {
         EffectType::Tape, "TAPE",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "tape_div", "tape_wet_solo",
@@ -369,7 +375,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 5. DEMON
     profiles[5] = {
         EffectType::Demon, "DEMON",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "demon_div", "demon_wet_solo",
@@ -385,7 +390,6 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 6. DOUBLER
     profiles[6] = {
         EffectType::Doubler, "DOUBLER",
         { "1/4", "1/8", "1/16", "1/32", "BUILD" }, "doubler_div", "doubler_wet_solo",
@@ -415,7 +419,7 @@ void EffectInspectorPanel::setActiveEffect (EffectType effect)
         bottomKnobs[static_cast<size_t> (i)].bindParameter (profile.bottomKnobs[static_cast<size_t> (i)]);
 
     presetList.updateContent();
-    syncFromApvts();
+    syncFromState();
     repaint();
 }
 
@@ -462,16 +466,20 @@ void EffectInspectorPanel::stylePillButton (juce::Button& btn, bool active, bool
     btn.setColour (juce::ComboBox::outlineColourId, kBtnBorder);
 }
 
-void EffectInspectorPanel::syncFromApvts()
+void EffectInspectorPanel::syncFromState()
 {
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
 
-    if (auto* param = apvts.getParameter (profile.wetSoloParamId))
-        wetSoloBtn.setToggleState (param->getValue() >= 0.5f, juce::dontSendNotification);
-    stylePillButton (wetSoloBtn, wetSoloBtn.getToggleState(), false);
+    bool solo = processor.getWetSolo();
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (profile.wetSoloParamId))
+            solo = param->getValue() >= 0.5f;
+    wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
+    stylePillButton (wetSoloBtn, solo, false);
 
-    if (auto* param = apvts.getParameter (profile.divParamId))
-        selectedDivIndex = juce::jlimit (0, 4, static_cast<int> (std::round (param->getValue() * 4.0f)));
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (profile.divParamId))
+            selectedDivIndex = juce::jlimit (0, 4, static_cast<int> (std::round (param->getValue() * 4.0f)));
     updateDivButtonStyles();
 
     primaryKnob.bindParameter (profile.primaryKnob);
@@ -485,18 +493,21 @@ void EffectInspectorPanel::applyPreset (int index)
     if (index < 0 || index >= static_cast<int> (profile.presets.size()))
         return;
 
-    for (const auto& [paramId, value] : profile.presets[static_cast<size_t> (index)].second)
+    if (apvts != nullptr)
     {
-        if (auto* param = apvts.getParameter (paramId))
+        for (const auto& [paramId, value] : profile.presets[static_cast<size_t> (index)].second)
         {
-            const auto range = apvts.getParameterRange (paramId);
-            const float norm = (range.end > range.start)
-                ? (value - range.start) / (range.end - range.start)
-                : 0.0f;
-            param->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, norm));
+            if (auto* param = apvts->getParameter (paramId))
+            {
+                const auto range = apvts->getParameterRange (paramId);
+                const float norm = (range.end > range.start)
+                    ? (value - range.start) / (range.end - range.start)
+                    : 0.0f;
+                param->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, norm));
+            }
         }
     }
-    syncFromApvts();
+    syncFromState();
     switchTab (TopTab::Edit);
 }
 
@@ -505,25 +516,28 @@ void EffectInspectorPanel::resetCurrentEffect()
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
     auto setDefault = [this] (const EffectKnobSpec& spec)
     {
-        if (auto* param = apvts.getParameter (spec.paramId))
+        if (apvts != nullptr)
         {
-            const double norm = (spec.maxVal > spec.minVal)
-                ? (spec.defaultVal - spec.minVal) / (spec.maxVal - spec.minVal)
-                : 0.0;
-            param->setValueNotifyingHost (static_cast<float> (norm));
+            if (auto* param = apvts->getParameter (spec.paramId))
+            {
+                const double norm = (spec.maxVal > spec.minVal)
+                    ? (spec.defaultVal - spec.minVal) / (spec.maxVal - spec.minVal)
+                    : 0.0;
+                param->setValueNotifyingHost (static_cast<float> (norm));
+            }
         }
     };
 
     setDefault (profile.primaryKnob);
     for (const auto& k : profile.bottomKnobs)
         setDefault (k);
-    syncFromApvts();
+    syncFromState();
     switchTab (TopTab::Edit);
 }
 
 void EffectInspectorPanel::timerCallback()
 {
-    syncFromApvts();
+    syncFromState();
 }
 
 void EffectInspectorPanel::paint (juce::Graphics& g)
@@ -534,7 +548,7 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
     {
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
         g.setColour (kTextMain);
-        g.setFont (juce::Font (18.0f, juce::Font::bold));
+        g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
         g.drawText (profile.title, 20, 74, 180, 32, juce::Justification::centredLeft);
     }
 }
@@ -543,7 +557,6 @@ void EffectInspectorPanel::resized()
 {
     auto area = getLocalBounds().reduced (14);
 
-    // Top 3 tabs
     auto topBar = area.removeFromTop (44);
     const int tabGap = 8;
     const int tabW = (topBar.getWidth() - tabGap * 2) / 3;
@@ -569,13 +582,11 @@ void EffectInspectorPanel::resized()
         return;
     }
 
-    // Header: Title + WET SOLO
     auto headerRow = area.removeFromTop (36);
     wetSoloBtn.setBounds (headerRow.removeFromRight (120));
 
     area.removeFromTop (12);
 
-    // Subdivision row (1/4, 1/8, 1/16, 1/32, BUILD)
     auto divRow = area.removeFromTop (36);
     const int divGap = 5;
     const int divW = (divRow.getWidth() - divGap * 4) / 5;
@@ -587,7 +598,6 @@ void EffectInspectorPanel::resized()
 
     area.removeFromTop (18);
 
-    // Bottom 3 small knobs
     auto bottomRow = area.removeFromBottom (116);
     const int bGap = 8;
     const int bW = (bottomRow.getWidth() - bGap * 2) / 3;
@@ -599,14 +609,12 @@ void EffectInspectorPanel::resized()
 
     area.removeFromBottom (12);
 
-    // Minus / Plus row under primary knob
     auto stepRow = area.removeFromBottom (34);
     const int stepW = 54;
     const int centerX = stepRow.getCentreX();
     minusBtn.setBounds (centerX - stepW - 8, stepRow.getY(), stepW, stepRow.getHeight());
     plusBtn.setBounds  (centerX + 8,         stepRow.getY(), stepW, stepRow.getHeight());
 
-    // Primary knob
     primaryKnob.setBounds (area);
 }
 

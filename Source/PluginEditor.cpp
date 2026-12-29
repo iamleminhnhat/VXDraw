@@ -77,7 +77,7 @@ juce::String VXDrawAudioProcessorEditor::nameForEffect (EffectType type) const n
 VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
-      effectInspector (p.apvts)
+      effectInspector (p, nullptr)
 {
     visiblePeaksCache.fill (0.0f);
 
