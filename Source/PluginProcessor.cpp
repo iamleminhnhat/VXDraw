@@ -283,7 +283,7 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     phoneEffect.setParameters   (sPhone.bottomValues[0], sPhone.primaryValue, sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
     reverseEffect.setParameters (sReverse.divIndex, sReverse.primaryValue, sReverse.bottomValues[0], sReverse.bottomValues[1], sReverse.bottomValues[2], sReverse.bypassed);
     reverseEffect.setTempo (bpm);
-    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sReverse.bypassed ? true : sStutter.bypassed);
+    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sStutter.bottomValues[2], sStutter.bypassed);
     tapeEffect.setParameters    (sTape.divIndex,    sTape.primaryValue,    sTape.bottomValues[0],    sTape.bottomValues[1],    sTape.bottomValues[2],    sTape.bypassed);
     throwEffect.setParameters   (sThrow.divIndex,   sThrow.primaryValue,   sThrow.bottomValues[0],   sThrow.bottomValues[1],   sThrow.bottomValues[2],   sThrow.bypassed);
 
