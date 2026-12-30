@@ -18,6 +18,12 @@ void PhoneEffect::prepare (double sampleRate, int samplesPerBlock)
     lpf.setResonance (0.85f);
 }
 
+void PhoneEffect::reset() noexcept
+{
+    hpf.reset();
+    lpf.reset();
+}
+
 void PhoneEffect::setParameters (double bandN, double drivePct, double noisePct,
                                  double levelDb, bool isBypassed) noexcept
 {

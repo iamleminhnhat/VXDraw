@@ -14,7 +14,7 @@ public:
     void processSample (float& left, float& right, bool active, double bpm);
 
 private:
-    static double divisionToBeats (int divIdx) noexcept;
+    static double rateIndexToBeats (int rateIdx) noexcept;
 
     double sr = 44100.0;
     std::vector<float> bufL, bufR;
@@ -22,9 +22,9 @@ private:
     bool wasActive = false;
 
     int divIndex = 1;
-    int lastDivIndex = 1;
+    int lastRateIdx = 2;
     int modeIndex = 0; // 0: SIMPLE, 1: ROLL, 2: BOUNCE
-    float rateVal = 1.0f;
+    float rateVal = 2.0f;
     float gate = 0.65f;
     float jitter = 0.1f;
     float levelGain = 1.0f;

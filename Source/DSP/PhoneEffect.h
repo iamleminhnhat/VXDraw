@@ -6,6 +6,7 @@ class PhoneEffect
 {
 public:
     void prepare (double sampleRate, int samplesPerBlock);
+    void reset() noexcept;
     void setMode (int modeIdx) noexcept { modeIndex = modeIdx; }
     void setParameters (double bandNorm, double drivePct, double noisePct,
                         double levelDb, bool bypassed) noexcept;

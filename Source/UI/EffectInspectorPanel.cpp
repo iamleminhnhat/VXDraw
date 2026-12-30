@@ -507,7 +507,6 @@ void EffectInspectorPanel::setAccentColour (juce::Colour colour) noexcept
     repaint();
 }
 
-// Trong EffectInspectorPanel::buildProfiles() — khớp enum Phone(0)..Doubler(6)
 void EffectInspectorPanel::buildProfiles()
 {
     // 0: Phone
@@ -515,16 +514,16 @@ void EffectInspectorPanel::buildProfiles()
         EffectType::Phone, "PHONE",
         { "PHONE", "RADIO", "MEGA" }, "phone_mode", "phone_wet_solo", "phone_bypass",
         "0%", "100%",
-        { "phone_band", "DRIVE", 0.0, 100.0, 40.0, 1.0, "%" },
+        { "phone_drive", "DRIVE", 0.0, 100.0, 40.0, 1.0, "%" },
         {
-            EffectKnobSpec { "phone_drive", "BAND",  0.0, 24.0, 6.0, 0.5, " dB", false, true },
+            EffectKnobSpec { "phone_band",  "BAND",  0.0, 24.0,  6.0,  0.5, " dB", false, true },
             EffectKnobSpec { "phone_noise", "NOISE", 0.0, 100.0, 20.0, 1.0, "%" },
-            EffectKnobSpec { "phone_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+            EffectKnobSpec { "phone_level", "LEVEL", -24.0, 12.0, 0.0,  0.5, " dB", false, true }
         },
         {
-            { "Cell",     "PHONE", true,  { { "phone_band", 40.0f }, { "phone_drive", 6.0f },  { "phone_noise", 15.0f } } },
-            { "Red Line", "RADIO", false, { { "phone_band", 75.0f }, { "phone_drive", 16.0f }, { "phone_noise", 35.0f } } },
-            { "Club",     "MEGA",  false, { { "phone_band", 88.0f }, { "phone_drive", 20.0f }, { "phone_noise", 10.0f } } }
+            { "Cell",     "PHONE", true,  { { "phone_drive", 40.0f }, { "phone_band", 6.0f },  { "phone_noise", 15.0f } } },
+            { "Red Line", "RADIO", false, { { "phone_drive", 75.0f }, { "phone_band", 16.0f }, { "phone_noise", 35.0f } } },
+            { "Club",     "MEGA",  false, { { "phone_drive", 88.0f }, { "phone_band", 20.0f }, { "phone_noise", 10.0f } } }
         }
     };
 

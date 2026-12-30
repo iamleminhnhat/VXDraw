@@ -5,10 +5,17 @@
 void ReverseEffect::prepare (double sampleRate)
 {
     sr = sampleRate > 0.0 ? sampleRate : 44100.0;
-    size = std::max (1024, static_cast<int> (sr * 4.0));
+    // Đủ chứa tối đa 4 bars (16 beats) ở nhịp chậm để reverse theo Length không bị cụt
+    size = std::max (1024, static_cast<int> (sr * 16.0));
     bufL.assign (static_cast<size_t> (size), 0.0f);
     bufR.assign (static_cast<size_t> (size), 0.0f);
+    reset();
+}
 
+void ReverseEffect::reset() noexcept
+{
+    std::fill (bufL.begin(), bufL.end(), 0.0f);
+    std::fill (bufR.begin(), bufR.end(), 0.0f);
     writePos = 0;
     captureAnchorPos = 0;
     readOffset = 0.0;
@@ -21,11 +28,17 @@ void ReverseEffect::prepare (double sampleRate)
     wasActive = false;
 }
 
+void ReverseEffect::setTempo (double bpm) noexcept
+{
+    if (std::isfinite (bpm) && bpm >= 40.0 && bpm <= 300.0)
+        currentBpm = bpm;
+}
+
 void ReverseEffect::setParameters (int divIdx, double lengthV, double fadePct,
                                    double pitchSt, double levelDb, bool isBypassed) noexcept
 {
-    divIndex   = std::clamp (divIdx, 0, 4);
-    lengthVal  = static_cast<float> (lengthV);
+    divIndex   = std::clamp (divIdx, 0, 5);
+    lengthVal  = std::isfinite (lengthV) ? static_cast<float> (std::clamp (lengthV, 0.0, 5.0)) : 4.0f;
     fade       = std::clamp (static_cast<float> (fadePct) * 0.01f, 0.02f, 0.50f);
     pitchSemis = std::clamp (static_cast<float> (pitchSt), -12.0f, 12.0f);
     levelGain  = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
@@ -70,18 +83,11 @@ float ReverseEffect::sampleHermite (const std::vector<float>& buf, double wrappe
 
 double ReverseEffect::computeSwellLengthSamples() const noexcept
 {
-    double seconds = 0.75;
-    switch (divIndex)
-    {
-        case 0:  seconds = 1.50; break;
-        case 1:  seconds = 0.90; break;
-        case 2:  seconds = 0.55; break;
-        case 3:  seconds = 0.32; break;
-        case 4:
-        default:
-            seconds = std::clamp (0.25 + static_cast<double> (lengthVal) * 0.22, 0.20, 2.50);
-            break;
-    }
+    // 6 nấc khớp UI: 0=1/16, 1=1/8, 2=1/4, 3=1/2, 4=1/1, 5=4 BARS
+    static constexpr double kLengthBeats[6] = { 0.25, 0.5, 1.0, 2.0, 4.0, 16.0 };
+    const int lenIdx = std::clamp (static_cast<int> (std::llround (lengthVal)), 0, 5);
+    const double safeBpm = (currentBpm >= 40.0 && currentBpm <= 300.0) ? currentBpm : 120.0;
+    const double seconds = (60.0 / safeBpm) * kLengthBeats[lenIdx];
 
     const int maxLen = std::max (512, size - static_cast<int> (sr * 0.15));
     return std::clamp (seconds * sr, 512.0, static_cast<double> (maxLen));
@@ -106,8 +112,10 @@ void ReverseEffect::processSample (float& left, float& right, bool active)
     const double targetLen = computeSwellLengthSamples();
     if (! wasActive)
     {
+        // Neo tại cuối đoạn vừa ghi và đọc ngược từ (anchor - targetLen) dâng về anchor
+        // để tạo cảm giác hút vào đầu vùng theo đúng độ dài Length.
         captureAnchorPos = (writePos - 1 + size) % size;
-        readOffset = 0.0;
+        readOffset = std::min (targetLen, static_cast<double> (size) - sr * 0.15);
         swellLenSamples = targetLen;
         swellProgress = 0.0;
         wasActive = true;
@@ -156,13 +164,13 @@ void ReverseEffect::processSample (float& left, float& right, bool active)
     left  = std::clamp (prevOutL, -2.0f, 2.0f);
     right = std::clamp (prevOutR, -2.0f, 2.0f);
 
-    readOffset += pitchRatio;
+    readOffset = std::max (0.0, readOffset - pitchRatio);
     swellProgress += 1.0 / std::max (1.0, swellLenSamples);
 
-    if (swellProgress >= 1.0 || readOffset >= static_cast<double> (size) - sr * 0.05)
+    if (swellProgress >= 1.0 || readOffset <= 0.0)
     {
         captureAnchorPos = (writePos - 1 + size) % size;
-        readOffset = 0.0;
+        readOffset = std::min (targetLen, static_cast<double> (size) - sr * 0.15);
         swellLenSamples = targetLen;
         swellProgress = 0.0;
     }

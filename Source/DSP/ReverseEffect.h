@@ -5,7 +5,9 @@ class ReverseEffect
 {
 public:
     void prepare (double sampleRate);
+    void reset() noexcept;
     void setMode (int modeIdx) noexcept { modeIndex = modeIdx; }
+    void setTempo (double bpm) noexcept;
     void setParameters (int divIndex, double lengthVal, double fadePct,
                         double pitchSemis, double levelDb, bool bypassed) noexcept;
     void pushSample (float left, float right);
@@ -16,6 +18,7 @@ private:
     double computeSwellLengthSamples() const noexcept;
 
     double sr = 44100.0;
+    double currentBpm = 120.0;
     std::vector<float> bufL, bufR;
     int size = 1;
     int writePos = 0;
@@ -35,7 +38,7 @@ private:
 
     int divIndex = 1;
     int modeIndex = 0; // 0: SMOOTH, 1: BRIGHT, 2: DARK
-    float lengthVal = 1.0f;
+    float lengthVal = 4.0f;
     float fade = 0.25f;
     float pitchSemis = 0.0f;
     float levelGain = 1.0f;

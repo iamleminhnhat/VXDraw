@@ -87,6 +87,7 @@ void VXDrawAudioProcessor::resetEffectsState()
     const int bs    = currentBlockSize > 0 ? currentBlockSize : 512;
 
     phoneEffect.prepare (sr, bs);
+    phoneEffect.reset();
     stutterEffect.prepare (sr);
     reverseEffect.prepare (sr);
     throwEffect.prepare (sr);
@@ -278,11 +279,16 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     demonEffect.setParameters   (sDemon.divIndex,   sDemon.primaryValue,   sDemon.bottomValues[0],   sDemon.bottomValues[1],   sDemon.bottomValues[2],   sDemon.bypassed);
     doublerEffect.setParameters (sDoubler.divIndex, sDoubler.primaryValue, sDoubler.bottomValues[0], sDoubler.bottomValues[1], sDoubler.bottomValues[2], sDoubler.bypassed);
-    phoneEffect.setParameters   (sPhone.primaryValue, sPhone.bottomValues[0], sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
+    // Đảo đúng bandNorm (bottomValues[0] đang mang BAND) & drivePct (primaryValue đang mang DRIVE)
+    phoneEffect.setParameters   (sPhone.bottomValues[0], sPhone.primaryValue, sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
     reverseEffect.setParameters (sReverse.divIndex, sReverse.primaryValue, sReverse.bottomValues[0], sReverse.bottomValues[1], sReverse.bottomValues[2], sReverse.bypassed);
-    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sStutter.bottomValues[2], sStutter.bypassed);
+    reverseEffect.setTempo (bpm);
+    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sReverse.bypassed ? true : sStutter.bypassed);
     tapeEffect.setParameters    (sTape.divIndex,    sTape.primaryValue,    sTape.bottomValues[0],    sTape.bottomValues[1],    sTape.bottomValues[2],    sTape.bypassed);
     throwEffect.setParameters   (sThrow.divIndex,   sThrow.primaryValue,   sThrow.bottomValues[0],   sThrow.bottomValues[1],   sThrow.bottomValues[2],   sThrow.bypassed);
+
+    if (! hostIsPlaying)
+        phoneEffect.reset();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -302,19 +308,22 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             const auto& fxSnap = snapCopy[static_cast<size_t> (fxType)];
             const bool activeEffectBypassed = (ev.type == EffectType::None) || fxSnap.bypassed;
 
-            stutterEffect.pushSample (dryL, dryR);
-            reverseEffect.pushSample (dryL, dryR);
+            if (hostIsPlaying)
+            {
+                stutterEffect.pushSample (dryL, dryR);
+                reverseEffect.pushSample (dryL, dryR);
+            }
 
             float fxL = dryL;
             float fxR = dryR;
 
-            const bool runDemon   = (ev.type == EffectType::Demon   && ! sDemon.bypassed);
-            const bool runDoubler = (ev.type == EffectType::Doubler && ! sDoubler.bypassed);
-            const bool runPhone   = (ev.type == EffectType::Phone   && ! sPhone.bypassed);
-            const bool runReverse = (ev.type == EffectType::Reverse && ! sReverse.bypassed);
-            const bool runStutter = (ev.type == EffectType::Stutter && ! sStutter.bypassed);
-            const bool runTape    = (ev.type == EffectType::Tape    && ! sTape.bypassed);
-            const bool runThrow   = (ev.type == EffectType::Throw   && ! sThrow.bypassed);
+            const bool runDemon   = (hostIsPlaying && ev.type == EffectType::Demon   && ! sDemon.bypassed);
+            const bool runDoubler = (hostIsPlaying && ev.type == EffectType::Doubler && ! sDoubler.bypassed);
+            const bool runPhone   = (hostIsPlaying && ev.type == EffectType::Phone   && ! sPhone.bypassed);
+            const bool runReverse = (hostIsPlaying && ev.type == EffectType::Reverse && ! sReverse.bypassed);
+            const bool runStutter = (hostIsPlaying && ev.type == EffectType::Stutter && ! sStutter.bypassed);
+            const bool runTape    = (hostIsPlaying && ev.type == EffectType::Tape    && ! sTape.bypassed);
+            const bool runThrow   = (hostIsPlaying && ev.type == EffectType::Throw   && ! sThrow.bypassed);
 
             phoneEffect.processSample   (fxL, fxR, runPhone);
             stutterEffect.processSample (fxL, fxR, runStutter, bpm);
@@ -325,7 +334,7 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 fxL = 0.0f;
                 fxR = 0.0f;
             }
-            throwEffect.processSample   (dryL, dryR, fxL, fxR, runThrow, bpm);
+            throwEffect.processSample   (dryL, dryR, fxL, fxR, runThrow, bpm, hostIsPlaying);
 
             tapeEffect.processSample    (fxL, fxR, runTape, bpm);
             demonEffect.processSample   (fxL, fxR, runDemon);
@@ -333,7 +342,7 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
             const float fallbackMix = getDefaultEffectMix (ev.type);
             const float mix = std::clamp (ev.wetMix > 0.0f ? ev.wetMix : fallbackMix, 0.0f, 1.0f);
-            if (! activeEffectBypassed && mix > 0.0f)
+            if (! activeEffectBypassed && mix > 0.0f && hostIsPlaying)
             {
                 if (soloWet)
                 {

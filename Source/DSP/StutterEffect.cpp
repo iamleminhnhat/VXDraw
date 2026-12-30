@@ -17,17 +17,20 @@ void StutterEffect::reset() noexcept
     activeLen = 64;
     wasActive = false;
     buildProgress = 0.0f;
-    lastDivIndex = divIndex;
+    lastRateIdx = std::clamp (static_cast<int> (std::llround (rateVal)), 0, 5);
 }
 
-double StutterEffect::divisionToBeats (int divIdx) noexcept
+double StutterEffect::rateIndexToBeats (int rateIdx) noexcept
 {
-    switch (divIdx)
+    // 0: 1/32, 1: 1/16, 2: 1/8, 3: 1/4, 4: 1/2, 5: 1/1 (4/4 bar)
+    switch (std::clamp (rateIdx, 0, 5))
     {
-        case 0:  return 1.0;
-        case 1:  return 0.5;
-        case 2:  return 0.25;
-        case 3:  return 0.125;
+        case 0:  return 0.125;
+        case 1:  return 0.25;
+        case 2:  return 0.5;
+        case 3:  return 1.0;
+        case 4:  return 2.0;
+        case 5:  return 4.0;
         default: return 0.5;
     }
 }
@@ -35,8 +38,8 @@ double StutterEffect::divisionToBeats (int divIdx) noexcept
 void StutterEffect::setParameters (int divIdx, double rateV, double gatePct,
                                    double jitterPct, double levelDb, bool isBypassed) noexcept
 {
-    divIndex  = std::clamp (divIdx, 0, 4);
-    rateVal   = std::isfinite (rateV) ? static_cast<float> (std::clamp (rateV, 0.0, 5.0)) : 1.0f;
+    divIndex  = std::clamp (divIdx, 0, 5);
+    rateVal   = std::isfinite (rateV) ? static_cast<float> (std::clamp (rateV, 0.0, 5.0)) : 2.0f;
     gate      = std::clamp (static_cast<float> (gatePct) * 0.01f, 0.05f, 1.0f);
     jitter    = std::clamp (static_cast<float> (jitterPct) * 0.01f, 0.0f, 1.0f);
     const double db = std::clamp (std::isfinite (levelDb) ? levelDb : 0.0, -24.0, 12.0);
@@ -61,38 +64,35 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
         wasActive = false;
         offset = 0;
         buildProgress = 0.0f;
-        lastDivIndex = divIndex;
         return;
     }
 
-    if (divIndex != lastDivIndex)
+    const int rateIdx = std::clamp (static_cast<int> (std::llround (rateVal)), 0, 5);
+    if (rateIdx != lastRateIdx)
     {
         buildProgress = 0.0f;
-        lastDivIndex = divIndex;
+        lastRateIdx = rateIdx;
         wasActive = false;
     }
 
     const double safeBpm = (bpm >= 40.0 && bpm <= 300.0 && std::isfinite (bpm)) ? bpm : 120.0;
     const double samplesPerBeat = (60.0 / safeBpm) * sr;
-
-    const double rateNorm = (rateVal > 1.0f)
-        ? std::clamp (static_cast<double> (rateVal) / 5.0, 0.1, 1.0)
-        : std::clamp (static_cast<double> (rateVal), 0.1, 1.0);
+    const double rateNorm = static_cast<double> (rateIdx) / 5.0;
 
     const int mode = std::clamp (modeIndex, 0, 2);
-    const bool isBuild = (divIndex == 4) || (mode == 1); // ROLL có xu hướng tăng tốc slice
+    const bool isRollBuild = (mode == 1);
 
     if (! wasActive || offset >= activeLen)
     {
-        double beatsPerSlice = divisionToBeats (divIndex);
-        if (mode == 1) beatsPerSlice *= 0.5;
+        double beatsPerSlice = rateIndexToBeats (rateIdx);
 
-        if (isBuild)
+        if (isRollBuild)
         {
             const double shaped = std::pow (static_cast<double> (buildProgress), 1.35);
-            beatsPerSlice = 1.0 + (0.125 - 1.0) * std::clamp (shaped, 0.0, 1.0);
+            const double minBeats = std::min (beatsPerSlice, 0.125);
+            beatsPerSlice = beatsPerSlice + (minBeats - beatsPerSlice) * std::clamp (shaped, 0.0, 1.0);
 
-            const double step = (mode == 1 ? 0.07 : 0.04) + 0.14 * rateNorm;
+            const double step = 0.05 + 0.14 * (1.0 - rateNorm * 0.5);
             buildProgress = static_cast<float> (std::min (1.0, static_cast<double> (buildProgress) + step));
         }
 
@@ -103,7 +103,7 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
 
         rng = rng * 1664525u + 1013904223u;
         const float rnd = (static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f;
-        const double jitterScale = (mode == 2) ? 0.35 : (isBuild ? 0.08 : 0.25);
+        const double jitterScale = (mode == 2) ? 0.35 : (isRollBuild ? 0.08 : 0.25);
 
         activeLen = std::clamp (
             static_cast<int> (std::llround (static_cast<double> (baseLen) * (1.0 + rnd * jitter * jitterScale))),
