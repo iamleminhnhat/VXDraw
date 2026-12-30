@@ -13,13 +13,22 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
         vxdraw::EffectInspectorPanel::EffectStateSnapshot def {};
         def.divIndex = 1;
         def.bottomValues[2] = 0.0;
-        def.bypassed = false; // Default bypass = false (effect bật 100%, không bypass)
+        def.bypassed = false; // Default bypass = false (effect bat 100%, khong bypass)
         loadSnapshotIntoAtomics (i, def);
         defaultEffectMixes[i].store (1.0f, std::memory_order_release); // Fresh instance Mix = 100%
     }
 }
 
 VXDrawAudioProcessor::~VXDrawAudioProcessor() {}
+
+void VXDrawAudioProcessor::setManualBpm (double bpm) noexcept
+{
+    if (! std::isfinite (bpm))
+        return;
+
+    const double clamped = std::clamp (bpm, 40.0, 300.0);
+    currentBpm.store (clamped, std::memory_order_release);
+}
 
 vxdraw::EffectType VXDrawAudioProcessor::toInspectorType (EffectType type) noexcept
 {
@@ -59,6 +68,7 @@ void VXDrawAudioProcessor::setDefaultEffectMix (EffectType type, float mix) noex
 
     const float clamped = std::clamp (std::isfinite (mix) ? mix : 1.0f, 0.0f, 1.0f);
     defaultEffectMixes[static_cast<size_t> (idx)].store (clamped, std::memory_order_release);
+    regionStore.setEffectMix (type, clamped);
 }
 
 float VXDrawAudioProcessor::getDefaultEffectMix (EffectType type) const noexcept
@@ -190,8 +200,12 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     const float loopBeats = std::max (1.0f, getActiveLoopBeats());
     double bpm = currentBpm.load (std::memory_order_acquire);
-    if (! std::isfinite (bpm) || bpm < 1.0)
+    if (! std::isfinite (bpm) || bpm < 40.0 || bpm > 300.0)
         bpm = 120.0;
+
+    const bool syncTempo = syncTempoWithDaw.load (std::memory_order_acquire);
+    bool hostIsPlaying = true;
+    bool hasHostPpq = false;
 
     float storedBeat = currentPlayheadBeat.load (std::memory_order_acquire);
     double beatPos = std::isfinite (storedBeat) ? std::max (0.0, static_cast<double> (storedBeat)) : 0.0;
@@ -200,10 +214,12 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     {
         if (auto pos = ph->getPosition())
         {
-            if (pos->getBpm().hasValue())
+            hostIsPlaying = pos->getIsPlaying();
+
+            if (syncTempo && pos->getBpm().hasValue())
             {
                 const double hostBpm = *pos->getBpm();
-                if (std::isfinite (hostBpm) && hostBpm >= 1.0)
+                if (std::isfinite (hostBpm) && hostBpm >= 40.0 && hostBpm <= 300.0)
                 {
                     bpm = hostBpm;
                     currentBpm.store (bpm, std::memory_order_release);
@@ -214,13 +230,16 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             {
                 const double ppq = *pos->getPpqPosition();
                 if (std::isfinite (ppq))
+                {
+                    hasHostPpq = true;
                     beatPos = std::fmod (std::max (0.0, ppq), static_cast<double> (loopBeats));
+                }
             }
         }
     }
 
     const double sr = currentSampleRate > 0.0 ? currentSampleRate : 44100.0;
-    const double beatsPerSample = (bpm / 60.0) / sr;
+    const double beatsPerSample = (hostIsPlaying || hasHostPpq) ? ((bpm / 60.0) / sr) : 0.0;
 
     auto* left  = buffer.getWritePointer (0);
     auto* right = numChannels > 1 ? buffer.getWritePointer (1) : left;
@@ -347,6 +366,7 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree state ("VXDrawState");
     state.setProperty ("bypassed", getBypassed(), nullptr);
     state.setProperty ("wetSolo", getWetSolo(), nullptr);
+    state.setProperty ("syncTempoWithDaw", getSyncTempoWithDaw(), nullptr);
     state.setProperty ("outputGainDb", getOutputGainDb(), nullptr);
 
     juce::ValueTree inspectorTree ("InspectorStates");
@@ -407,6 +427,7 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
 
         setBypassed (static_cast<bool> (state.getProperty ("bypassed", false)));
         setWetSolo (static_cast<bool> (state.getProperty ("wetSolo", false)));
+        setSyncTempoWithDaw (static_cast<bool> (state.getProperty ("syncTempoWithDaw", true)));
         setOutputGainDb (static_cast<float> (state.getProperty ("outputGainDb", 0.0)));
 
         const auto inspectorTree = state.getChildWithName ("InspectorStates");
@@ -429,9 +450,23 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 loadSnapshotIntoAtomics (static_cast<size_t> (idx), snap);
 
                 const float savedMix = static_cast<float> (node.getProperty ("defaultMix", 1.0));
-                defaultEffectMixes[static_cast<size_t> (idx)].store (
-                    std::clamp (std::isfinite (savedMix) ? savedMix : 1.0f, 0.0f, 1.0f),
-                    std::memory_order_release);
+                const float clampedMix = std::clamp (std::isfinite (savedMix) ? savedMix : 1.0f, 0.0f, 1.0f);
+                defaultEffectMixes[static_cast<size_t> (idx)].store (clampedMix, std::memory_order_release);
+
+                EffectType fxType = EffectType::None;
+                switch (idx)
+                {
+                    case 0: fxType = EffectType::Phone;   break;
+                    case 1: fxType = EffectType::Stutter; break;
+                    case 2: fxType = EffectType::Reverse; break;
+                    case 3: fxType = EffectType::Throw;   break;
+                    case 4: fxType = EffectType::Tape;    break;
+                    case 5: fxType = EffectType::Demon;   break;
+                    case 6: fxType = EffectType::Doubler; break;
+                    default: break;
+                }
+                if (fxType != EffectType::None)
+                    regionStore.setEffectMix (fxType, clampedMix);
             }
         }
 

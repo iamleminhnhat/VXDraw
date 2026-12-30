@@ -6,16 +6,27 @@
 namespace vxdraw
 {
 
+juce::Colour getEffectAccentColour (EffectType type) noexcept
+{
+    switch (type)
+    {
+        case EffectType::Phone:   return juce::Colour (0xffff9800);
+        case EffectType::Throw:   return juce::Colour (0xffff5722);
+        case EffectType::Reverse: return juce::Colour (0xff00b0ff);
+        case EffectType::Stutter: return juce::Colour (0xffffd54f);
+        case EffectType::Tape:    return juce::Colour (0xfff48fb1);
+        case EffectType::Demon:   return juce::Colour (0xffb388ff);
+        case EffectType::Doubler: return juce::Colour (0xff9aa0a6);
+        default:                  return juce::Colour (0xff9aa0a6);
+    }
+}
+
 namespace
 {
 const juce::Colour kBgPanel       { 0xff141517 };
 const juce::Colour kBtnSurface    { 0xff1e2024 };
 const juce::Colour kBtnBorder     { 0xff2b2e34 };
-const juce::Colour kGoldTint      { 0xff3b3520 };
-const juce::Colour kGoldText      { 0xffe5c85c };
-const juce::Colour kWetTint       { 0xff1b3342 };
 const juce::Colour kWetText       { 0xff67c7ff };
-const juce::Colour kCoralArc      { 0xffff5a36 };
 const juce::Colour kTrackArc      { 0xff282a30 };
 const juce::Colour kTextMain      { 0xfff3f4f6 };
 const juce::Colour kTextMuted     { 0xff8b909a };
@@ -63,6 +74,15 @@ ArcKnobComponent::ArcKnobComponent (juce::AudioProcessorValueTreeState* state, b
     : apvts (state), primary (isPrimary)
 {
     setRepaintsOnMouseActivity (true);
+}
+
+void ArcKnobComponent::setAccentColour (juce::Colour colour) noexcept
+{
+    if (accentColour == colour)
+        return;
+
+    accentColour = colour;
+    repaint();
 }
 
 void ArcKnobComponent::bindParameter (const EffectKnobSpec& newSpec, double initialValue)
@@ -167,7 +187,7 @@ void ArcKnobComponent::paint (juce::Graphics& g)
     {
         juce::Path fgArc;
         fgArc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, activeEnd, true);
-        g.setColour (kCoralArc);
+        g.setColour (accentColour);
         g.strokePath (fgArc, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
@@ -219,6 +239,86 @@ void ArcKnobComponent::mouseDoubleClick (const juce::MouseEvent&)
 }
 
 //==============================================================================
+// WetSoloSwitchComponent
+//==============================================================================
+
+WetSoloSwitchComponent::WetSoloSwitchComponent()
+{
+    setRepaintsOnMouseActivity (true);
+}
+
+void WetSoloSwitchComponent::setToggleState (bool isOn, bool notify)
+{
+    const bool changed = (toggled != isOn);
+    toggled = isOn;
+    startTimerHz (60);
+    repaint();
+
+    if (notify && changed && onToggleChanged)
+        onToggleChanged (toggled);
+}
+
+void WetSoloSwitchComponent::timerCallback()
+{
+    const float target = toggled ? 1.0f : 0.0f;
+    const float diff = target - thumbPos;
+
+    if (std::abs (diff) < 0.015f)
+    {
+        thumbPos = target;
+        stopTimer();
+    }
+    else
+    {
+        thumbPos += diff * 0.28f;
+    }
+
+    repaint();
+}
+
+void WetSoloSwitchComponent::mouseDown (const juce::MouseEvent& e)
+{
+    if (! isEnabled() || ! getLocalBounds().contains (e.getPosition()))
+        return;
+
+    setToggleState (! toggled, true);
+}
+
+void WetSoloSwitchComponent::paint (juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat().reduced (1.0f, 3.0f);
+    const float radius = bounds.getHeight() * 0.5f;
+
+    juce::ColourGradient trackGrad (
+        toggled ? juce::Colour (0xff5ce6b8) : juce::Colour (0xff25282f),
+        bounds.getX(), bounds.getCentreY(),
+        toggled ? juce::Colour (0xff4a88e5) : juce::Colour (0xff1c1e24),
+        bounds.getRight(), bounds.getCentreY(),
+        false);
+
+    g.setGradientFill (trackGrad);
+    g.fillRoundedRectangle (bounds, radius);
+
+    g.setColour (toggled ? juce::Colour (0xff7ef2cb).withAlpha (0.45f)
+                         : juce::Colour (0xff343842));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
+
+    const float padding = 3.0f;
+    const float thumbDiameter = std::max (8.0f, bounds.getHeight() - padding * 2.0f);
+    const float travel = std::max (0.0f, bounds.getWidth() - thumbDiameter - padding * 2.0f);
+    const float thumbX = bounds.getX() + padding + thumbPos * travel;
+    const float thumbY = bounds.getCentreY() - thumbDiameter * 0.5f;
+
+    juce::DropShadow shadow (juce::Colours::black.withAlpha (0.45f), 6, { 0, 2 });
+    juce::Path thumbPath;
+    thumbPath.addEllipse (thumbX, thumbY, thumbDiameter, thumbDiameter);
+    shadow.drawForPath (g, thumbPath);
+
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (thumbX, thumbY, thumbDiameter, thumbDiameter);
+}
+
+//==============================================================================
 // PresetModel
 //==============================================================================
 
@@ -235,8 +335,9 @@ void EffectInspectorPanel::PresetModel::paintListBoxItem (int rowNumber, juce::G
     if (rowNumber < 0 || rowNumber >= static_cast<int> (profile.presets.size()))
         return;
 
-    g.fillAll (rowIsSelected ? kGoldTint : kBtnSurface);
-    g.setColour (rowIsSelected ? kGoldText : kTextMain);
+    const auto accent = owner.accentColour;
+    g.fillAll (rowIsSelected ? accent.withMultipliedAlpha (0.24f).interpolatedWith (kBtnSurface, 0.55f) : kBtnSurface);
+    g.setColour (rowIsSelected ? accent.brighter (0.25f) : kTextMain);
     g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
     g.drawText (profile.presets[static_cast<size_t> (rowNumber)].first,
                 12, 0, width - 24, height, juce::Justification::centredLeft);
@@ -272,11 +373,9 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
     editTabBtn.onClick    = [this] { switchTab (TopTab::Edit); };
     moreTabBtn.onClick    = [this] { switchTab (TopTab::More); };
 
-    addAndMakeVisible (wetSoloBtn);
-    wetSoloBtn.setClickingTogglesState (true);
-    wetSoloBtn.onClick = [this]
+    addAndMakeVisible (wetSoloSwitch);
+    wetSoloSwitch.onToggleChanged = [this] (bool enabled)
     {
-        const bool enabled = wetSoloBtn.getToggleState();
         processor.setWetSolo (enabled);
         effectStates[static_cast<size_t> (activeEffect)].wetSolo = enabled;
 
@@ -285,7 +384,7 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
             if (auto* param = apvts->getParameter (profile.wetSoloParamId))
                 param->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
 
-        updateWetSoloButtonStyle (enabled);
+        updateWetSoloSwitchStyle (enabled);
         notifyEffectChanged();
     };
 
@@ -345,6 +444,28 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
     setActiveEffect (EffectType::Throw);
     switchTab (TopTab::Edit);
     startTimerHz (15);
+}
+
+void EffectInspectorPanel::applyAccentToControls()
+{
+    primaryKnob.setAccentColour (accentColour);
+    for (auto& knob : bottomKnobs)
+        knob.setAccentColour (accentColour);
+
+    updateTopTabStyles();
+    updateDivButtonStyles();
+    stylePillButton (applyPresetBtn, true, true);
+    presetList.repaint();
+}
+
+void EffectInspectorPanel::setAccentColour (juce::Colour colour) noexcept
+{
+    if (accentColour == colour)
+        return;
+
+    accentColour = colour;
+    applyAccentToControls();
+    repaint();
 }
 
 void EffectInspectorPanel::buildProfiles()
@@ -538,6 +659,9 @@ const EffectInspectorPanel::EffectStateSnapshot& EffectInspectorPanel::getEffect
 void EffectInspectorPanel::setActiveEffect (EffectType effect)
 {
     activeEffect = effect;
+    accentColour = getEffectAccentColour (activeEffect);
+    applyAccentToControls();
+
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
 
     for (int i = 0; i < 5; ++i)
@@ -566,7 +690,7 @@ void EffectInspectorPanel::switchTab (TopTab tab)
     const bool isPresets = (currentTab == TopTab::Presets);
     const bool isMore = (currentTab == TopTab::More);
 
-    wetSoloBtn.setVisible (isEdit);
+    wetSoloSwitch.setVisible (isEdit);
     for (auto& b : divButtons) b.setVisible (isEdit);
     primaryKnob.setVisible (isEdit);
     minusBtn.setVisible (isEdit);
@@ -593,21 +717,21 @@ void EffectInspectorPanel::updateDivButtonStyles()
         stylePillButton (divButtons[static_cast<size_t> (i)], i == selectedDivIndex, true);
 }
 
-void EffectInspectorPanel::updateWetSoloButtonStyle (bool enabled)
+void EffectInspectorPanel::updateWetSoloSwitchStyle (bool enabled)
 {
-    wetSoloBtn.setButtonText (enabled ? "WET SOLO: ON" : "WET SOLO");
-    wetSoloBtn.setColour (juce::TextButton::buttonColourId, enabled ? kWetTint : kBtnSurface);
-    wetSoloBtn.setColour (juce::TextButton::textColourOffId, enabled ? kWetText : kTextMain);
-    wetSoloBtn.setTooltip (enabled
+    wetSoloSwitch.setTooltip (enabled
         ? "Wet Solo ON: monitoring wet signal only (independent of Mix & Bypass)"
         : "Wet Solo OFF: click to toggle wet-only monitoring (independent of Mix & Bypass)");
+    repaint();
 }
 
-void EffectInspectorPanel::stylePillButton (juce::Button& btn, bool active, bool accentGold)
+void EffectInspectorPanel::stylePillButton (juce::Button& btn, bool active, bool useAccent)
 {
-    btn.setColour (juce::TextButton::buttonColourId, active && accentGold ? kGoldTint : kBtnSurface);
-    btn.setColour (juce::TextButton::textColourOffId, active && accentGold ? kGoldText : kTextMain);
-    btn.setColour (juce::ComboBox::outlineColourId, kBtnBorder);
+    const bool highlight = active && useAccent;
+    const auto activeBg = accentColour.withMultipliedAlpha (0.24f).interpolatedWith (kBtnSurface, 0.55f);
+    btn.setColour (juce::TextButton::buttonColourId, highlight ? activeBg : kBtnSurface);
+    btn.setColour (juce::TextButton::textColourOffId, highlight ? accentColour.brighter (0.25f) : kTextMain);
+    btn.setColour (juce::ComboBox::outlineColourId, highlight ? accentColour.withAlpha (0.7f) : kBtnBorder);
 }
 
 void EffectInspectorPanel::syncFromState()
@@ -624,8 +748,8 @@ void EffectInspectorPanel::syncFromState()
         if (auto* param = apvts->getParameter (profile.wetSoloParamId))
             solo = param->getValue() >= 0.5f;
     state.wetSolo = solo;
-    wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
-    updateWetSoloButtonStyle (solo);
+    wetSoloSwitch.setToggleState (solo, false);
+    updateWetSoloSwitchStyle (solo);
 
     selectedDivIndex = state.divIndex;
     if (apvts != nullptr)
@@ -726,10 +850,10 @@ void EffectInspectorPanel::timerCallback()
     else
     {
         const bool solo = processor.getWetSolo();
-        if (wetSoloBtn.getToggleState() != solo)
+        if (wetSoloSwitch.getToggleState() != solo)
         {
-            wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
-            updateWetSoloButtonStyle (solo);
+            wetSoloSwitch.setToggleState (solo, false);
+            updateWetSoloSwitchStyle (solo);
         }
     }
 }
@@ -741,16 +865,22 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
     if (currentTab == TopTab::Edit)
     {
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
-        const bool bypassed = effectStates[static_cast<size_t> (activeEffect)].bypassed;
+        const auto& state = effectStates[static_cast<size_t> (activeEffect)];
+        const bool bypassed = state.bypassed;
 
-        g.setColour (kTextMain);
+        g.setColour (accentColour.brighter (0.15f));
         g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
-        g.drawText (profile.title, 20, 74, 150, 32, juce::Justification::centredLeft);
+        g.drawText (profile.title, 20, 72, 150, 30, juce::Justification::centredLeft);
 
         g.setColour (bypassed ? juce::Colour (0xffff3b30) : juce::Colour (0xff4ade80));
         g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
         g.drawText (bypassed ? "BYPASSED (RED DOT)" : "ACTIVE",
-                    20, 102, 180, 16, juce::Justification::centredLeft);
+                    20, 99, 180, 16, juce::Justification::centredLeft);
+
+        g.setColour (state.wetSolo ? kWetText : kTextMuted);
+        g.setFont (juce::Font (juce::FontOptions (10.5f).withStyle ("Bold")));
+        g.drawText (state.wetSolo ? "WET SOLO: ON" : "WET SOLO",
+                    getWidth() - 96, 102, 84, 16, juce::Justification::centredRight);
     }
 
     if (! isEnabled())
@@ -793,7 +923,7 @@ void EffectInspectorPanel::resized()
     }
 
     auto headerRow = area.removeFromTop (36);
-    wetSoloBtn.setBounds (headerRow.removeFromRight (134));
+    wetSoloSwitch.setBounds (headerRow.removeFromRight (66));
 
     area.removeFromTop (12);
 

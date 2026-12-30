@@ -55,6 +55,10 @@ public:
     float getCurrentPlayheadBeat() const { return currentPlayheadBeat.load (std::memory_order_acquire); }
     double getCurrentBpm() const { return currentBpm.load (std::memory_order_acquire); }
 
+    void setSyncTempoWithDaw (bool shouldSync) noexcept { syncTempoWithDaw.store (shouldSync, std::memory_order_release); }
+    bool getSyncTempoWithDaw() const noexcept { return syncTempoWithDaw.load (std::memory_order_acquire); }
+    void setManualBpm (double bpm) noexcept;
+
     void setBypassed (bool shouldBypass) { isPluginBypassed.store (shouldBypass, std::memory_order_release); }
     bool getBypassed() const { return isPluginBypassed.load (std::memory_order_acquire); }
 
@@ -92,7 +96,8 @@ private:
 
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
-    std::atomic<bool> isPluginBypassed { false }; // false = effect active (không bypass)
+    std::atomic<bool> syncTempoWithDaw { true }; // Luon mac dinh sync tempo DAW
+    std::atomic<bool> isPluginBypassed { false }; // false = effect active (khong bypass)
     std::atomic<bool> isWetSolo { false };
     std::atomic<float> outputGainDb { 0.0f };
 

@@ -6,7 +6,22 @@
 namespace
 {
 constexpr int kInspectorWidth = 310;
-const juce::Colour kBypassRed { 0xFFFF3B30 };
+
+struct CardSpec
+{
+    EffectType type;
+    const char* label;
+};
+
+constexpr std::array<CardSpec, 7> kCardSpecs {{
+    { EffectType::Phone,   "PHONE"   },
+    { EffectType::Throw,   "THROW"   },
+    { EffectType::Reverse, "REVERSE" },
+    { EffectType::Stutter, "STUTTER" },
+    { EffectType::Tape,    "TAPE"    },
+    { EffectType::Demon,   "DEMON"   },
+    { EffectType::Doubler, "DOUBLER" }
+}};
 } // namespace
 
 vxdraw::EffectType VXDrawAudioProcessorEditor::toInspectorEffect (EffectType type) noexcept
@@ -41,18 +56,14 @@ EffectType VXDrawAudioProcessorEditor::fromInspectorEffect (vxdraw::EffectType t
 
 juce::Colour VXDrawAudioProcessorEditor::colorForEffect (EffectType type) const noexcept
 {
-    for (const auto& card : effectCards)
-        if (card.type == type)
-            return card.accent;
-
-    return juce::Colour (0xFFFFD54F);
+    return vxdraw::getEffectAccentColour (toInspectorEffect (type));
 }
 
 juce::String VXDrawAudioProcessorEditor::nameForEffect (EffectType type) const noexcept
 {
-    for (const auto& card : effectCards)
-        if (card.type == type)
-            return card.label;
+    for (const auto& spec : kCardSpecs)
+        if (spec.type == type)
+            return spec.label;
 
     return {};
 }
@@ -68,11 +79,44 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     outGainDb = audioProcessor.getOutputGainDb();
 
     auto& store = audioProcessor.getRegionStore();
-    for (auto& card : effectCards)
+    for (size_t i = 0; i < kCardSpecs.size(); ++i)
     {
-        const float defMix = audioProcessor.getDefaultEffectMix (card.type);
-        store.setEffectMix (card.type, defMix);
-        card.mix = defMix;
+        const auto& spec = kCardSpecs[i];
+        const float defMix = audioProcessor.getDefaultEffectMix (spec.type);
+        store.setEffectMix (spec.type, defMix);
+
+        auto card = std::make_unique<EffectCardComponent> (toInspectorEffect (spec.type), spec.label);
+        card->setAccentColour (colorForEffect (spec.type));
+        card->setMixValue (defMix);
+
+        card->onSelect = [this] (vxdraw::EffectType fx)
+        {
+            selectEffect (fx);
+        };
+
+        card->onMixChanged = [this] (vxdraw::EffectType fx, float mix01)
+        {
+            if (! audioProcessor.getVocalBuffer().hasAudio())
+                return;
+
+            const auto coreType = fromInspectorEffect (fx);
+            audioProcessor.setDefaultEffectMix (coreType, mix01);
+            audioProcessor.getRegionStore().setEffectMix (coreType, mix01);
+            audioProcessor.getRegionStore().applyMixToRegionsOfType (coreType, mix01);
+            canvas.repaint();
+        };
+
+        card->onBypassToggled = [this] (vxdraw::EffectType fx, bool bypassed)
+        {
+            if (! audioProcessor.getVocalBuffer().hasAudio())
+                return;
+
+            effectInspector.setEffectBypassed (fx, bypassed);
+            selectEffect (fx);
+        };
+
+        addAndMakeVisible (*card);
+        effectCards[i] = std::move (card);
     }
 
     const float initialTotal = audioProcessor.getActiveLoopBeats();
@@ -130,6 +174,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
                                               const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
     {
         audioProcessor.setEffectInspectorState (fx, snap);
+        syncEffectCardsFromState();
         repaint();
     };
 
@@ -143,6 +188,7 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     syncScrollBarRange();
     refreshVisiblePeaks();
     updateLockState();
+    syncEffectCardsFromState();
     startTimerHz (30);
 }
 
@@ -159,9 +205,42 @@ void VXDrawAudioProcessorEditor::selectEffect (vxdraw::EffectType effect)
     canvas.activeTool = selectedEffect;
 
     for (auto& card : effectCards)
-        card.activeCard = (card.type == selectedEffect);
+        if (card != nullptr)
+            card->setSelected (card->getEffectType() == effect);
 
     repaint();
+}
+
+void VXDrawAudioProcessorEditor::syncEffectCardsFromState()
+{
+    const bool hasVocal = audioProcessor.getVocalBuffer().hasAudio();
+    const auto& regions = audioProcessor.getRegionStore().getAll();
+    auto& store = audioProcessor.getRegionStore();
+
+    for (auto& card : effectCards)
+    {
+        if (card == nullptr)
+            continue;
+
+        const auto fx = card->getEffectType();
+        const auto coreType = fromInspectorEffect (fx);
+
+        int count = 0;
+        for (const auto& r : regions)
+            if (r.active && r.type == coreType)
+                ++count;
+
+        const bool bypassed = audioProcessor.getEffectInspectorState (fx).bypassed;
+        const float defMix = audioProcessor.getDefaultEffectMix (coreType);
+        const float storeMix = store.getEffectMix (coreType);
+        const float displayMix = hasVocal ? (storeMix > 0.0f ? storeMix : defMix) : defMix;
+
+        card->setAudioLoaded (hasVocal);
+        card->setSelected (coreType == selectedEffect);
+        card->setBypassed (bypassed);
+        card->setRegionCount (count);
+        card->setMixValue (displayMix);
+    }
 }
 
 void VXDrawAudioProcessorEditor::pushUndoSnapshot()
@@ -189,6 +268,7 @@ void VXDrawAudioProcessorEditor::undoRegions()
         if (idx >= 0)
             store.setEnvelope (idx, r.curveShape, r.curveAmount, r.fadeInBeats, r.fadeOutBeats, r.wetMix, r.layerWithDry);
     }
+    syncEffectCardsFromState();
     repaint();
 }
 
@@ -209,6 +289,7 @@ void VXDrawAudioProcessorEditor::redoRegions()
         if (idx >= 0)
             store.setEnvelope (idx, r.curveShape, r.curveAmount, r.fadeInBeats, r.fadeOutBeats, r.wetMix, r.layerWithDry);
     }
+    syncEffectCardsFromState();
     repaint();
 }
 
@@ -305,6 +386,7 @@ void VXDrawAudioProcessorEditor::updateLockState()
     hScrollBar.setEnabled (hasVocal);
     effectInspector.setEnabled (hasVocal);
     canvas.setEnabled (hasVocal);
+    syncEffectCardsFromState();
 }
 
 void VXDrawAudioProcessorEditor::timerCallback()
@@ -312,48 +394,8 @@ void VXDrawAudioProcessorEditor::timerCallback()
     wetSolo   = audioProcessor.getWetSolo();
     outGainDb = audioProcessor.getOutputGainDb();
 
-    const bool hasVocal = audioProcessor.getVocalBuffer().hasAudio();
-    auto& store = audioProcessor.getRegionStore();
-    for (auto& card : effectCards)
-    {
-        const float defMix = audioProcessor.getDefaultEffectMix (card.type);
-        const float storeMix = store.getEffectMix (card.type);
-        card.mix = hasVocal ? (storeMix > 0.0f ? storeMix : defMix) : defMix;
-    }
-
+    syncEffectCardsFromState();
     canvas.repaint();
-}
-
-void VXDrawAudioProcessorEditor::drawMiniArcDial (juce::Graphics& g, juce::Rectangle<float> area,
-                                                  float norm, juce::Colour accent,
-                                                  const juce::String& topText,
-                                                  const juce::String& label)
-{
-    const float startAng = juce::MathConstants<float>::pi * 0.75f;
-    const float endAng   = juce::MathConstants<float>::pi * 2.25f;
-    const float radius   = std::min (area.getWidth(), area.getHeight()) * 0.42f;
-    const auto centre    = area.getCentre().translated (0.0f, -6.0f);
-
-    juce::Path track;
-    track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAng, endAng, true);
-    g.setColour (juce::Colour (0xFF23252A));
-    g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    juce::Path active;
-    active.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAng,
-                          startAng + (endAng - startAng) * juce::jlimit (0.0f, 1.0f, norm), true);
-    g.setColour (accent);
-    g.strokePath (active, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (14.0f).withStyle ("Bold"));
-    g.drawText (topText, juce::Rectangle<float> (centre.x - 60, centre.y - 10, 120, 32),
-                juce::Justification::centred);
-
-    g.setColour (juce::Colour (0xFF9AA0A6));
-    g.setFont (juce::FontOptions (9.0f));
-    g.drawText (label, juce::Rectangle<float> (centre.x - 60, centre.y + 8, 120, 18),
-                juce::Justification::centred);
 }
 
 void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
@@ -412,49 +454,6 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
     drawPill (toDawRect, "TO DAW", false);
     drawPill (snapRect,  "SNAP",  snapEnabled);
     drawPill (shapeRect, "SHAPE", shapeMode);
-
-    const bool hasVocal = audioProcessor.getVocalBuffer().hasAudio();
-    const auto& regions = audioProcessor.getRegionStore().getAll();
-    for (int i = 0; i < static_cast<int> (effectCards.size()); ++i)
-    {
-        const auto& card = effectCards[static_cast<size_t> (i)];
-        const bool isSelected = (card.type == selectedEffect);
-        const bool bypassed = audioProcessor.getEffectInspectorState (toInspectorEffect (card.type)).bypassed;
-
-        g.setColour (juce::Colour (0xFF1A1B1F));
-        g.fillRoundedRectangle (card.bounds.toFloat(), 10.0f);
-        g.setColour (isSelected ? card.accent : juce::Colour (0xFF2C2F36));
-        g.drawRoundedRectangle (card.bounds.toFloat(), 10.0f, isSelected ? 2.0f : 1.0f);
-
-        int count = 0;
-        for (const auto& r : regions)
-            if (r.active && r.type == card.type) ++count;
-
-        g.setColour (juce::Colours::white.withAlpha (hasVocal ? 1.0f : 0.45f));
-        g.setFont (juce::FontOptions (11.0f).withStyle ("Bold"));
-        g.drawText (card.label, card.bounds.getX() + 10, card.bounds.getY() + 10, 86, 16, juce::Justification::centredLeft);
-
-        const auto dotFloat = card.bypassDotBounds.toFloat();
-        const juce::Colour dotColour = ! hasVocal ? juce::Colour (0xFF4B5563)
-                                     : (bypassed ? kBypassRed : card.accent);
-        g.setColour (dotColour.withAlpha (0.28f));
-        g.fillEllipse (dotFloat.expanded (2.5f));
-        g.setColour (dotColour);
-        g.fillEllipse (dotFloat);
-
-        g.setColour (bypassed ? kBypassRed : juce::Colour (0xFF8C929A));
-        g.setFont (juce::FontOptions (9.0f));
-        const juce::String statusText = ! hasVocal ? "DISABLED"
-                                     : (bypassed ? "BYPASSED"
-                                     : (count == 0 ? "ON" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS"))));
-        g.drawText (statusText, card.bounds.getX() + 10, card.bounds.getY() + 25, 86, 14, juce::Justification::centredLeft);
-
-        const float displayMix = hasVocal ? card.mix : audioProcessor.getDefaultEffectMix (card.type);
-        drawMiniArcDial (g, card.mixKnobBounds.toFloat(), displayMix,
-                         card.accent.withAlpha (hasVocal && ! bypassed ? 1.0f : 0.35f),
-                         juce::String (static_cast<int> (std::round (displayMix * 100.0f))) + "%",
-                         "MIX");
-    }
 }
 
 void VXDrawAudioProcessorEditor::resized()
@@ -500,12 +499,12 @@ void VXDrawAudioProcessorEditor::resized()
     const int cardW = (cardsArea.getWidth() - gap * (numCards - 1)) / numCards;
     for (int i = 0; i < numCards; ++i)
     {
-        auto b = juce::Rectangle<int> (cardsArea.getX() + i * (cardW + gap), cardsArea.getY(), cardW, cardsH);
-        effectCards[static_cast<size_t> (i)].bounds = b;
-        effectCards[static_cast<size_t> (i)].bypassDotBounds = { b.getRight() - 24, b.getY() + 10, 14, 14 };
-        effectCards[static_cast<size_t> (i)].mixKnobBounds = b.withTrimmedTop (42).reduced (6, 4);
+        if (effectCards[static_cast<size_t> (i)] != nullptr)
+        {
+            effectCards[static_cast<size_t> (i)]->setBounds (
+                cardsArea.getX() + i * (cardW + gap), cardsArea.getY(), cardW, cardsH);
+        }
     }
-    cardScrollRightRect = { cardsArea.getRight() - 28, cardsArea.getCentreY() - 16, 24, 32 };
 }
 
 void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
@@ -521,35 +520,12 @@ void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
     if (toolCutRect.contains (p))     { activeTool = CanvasTool::Cut;     repaint(); return; }
     if (toolPipetteRect.contains (p)) { activeTool = CanvasTool::Pipette; repaint(); return; }
 
-    if (clearRect.contains (p)) { pushUndoSnapshot(); audioProcessor.getRegionStore().clear(); repaint(); return; }
+    if (clearRect.contains (p)) { pushUndoSnapshot(); audioProcessor.getRegionStore().clear(); syncEffectCardsFromState(); repaint(); return; }
     if (undoRect.contains (p))  { undoRegions(); return; }
     if (redoRect.contains (p))  { redoRegions(); return; }
     if (toDawRect.contains (p)) { bounceWetToDaw(); return; }
     if (snapRect.contains (p))  { snapEnabled = ! snapEnabled; repaint(); return; }
     if (shapeRect.contains (p)) { shapeMode = ! shapeMode; repaint(); return; }
-
-    for (int i = 0; i < static_cast<int> (effectCards.size()); ++i)
-    {
-        auto& c = effectCards[static_cast<size_t> (i)];
-        if (c.bypassDotBounds.expanded (4).contains (p))
-        {
-            const auto fx = toInspectorEffect (c.type);
-            const bool nextBypass = ! audioProcessor.getEffectInspectorState (fx).bypassed;
-            effectInspector.setEffectBypassed (fx, nextBypass);
-            selectEffect (fx);
-            return;
-        }
-        if (c.mixKnobBounds.contains (p))
-        {
-            dragTarget = DragTarget::CardMix; dragCardIndex = i; dragStartY = p.y; dragStartVal = c.mix;
-            return;
-        }
-        if (c.bounds.contains (p))
-        {
-            selectEffect (toInspectorEffect (c.type));
-            return;
-        }
-    }
 
     if (outSliderRect.contains (p)) { dragTarget = DragTarget::OutGain; dragStartY = p.y; dragStartVal = outGainDb; return; }
 }
@@ -558,32 +534,15 @@ void VXDrawAudioProcessorEditor::mouseDrag (const juce::MouseEvent& e)
 {
     const float dy = static_cast<float> (dragStartY - e.getPosition().y) / 120.0f;
 
-    switch (dragTarget)
+    if (dragTarget == DragTarget::OutGain)
     {
-        case DragTarget::OutGain:
-            outGainDb = juce::jlimit (-24.0f, 12.0f, dragStartVal + dy * 24.0f);
-            audioProcessor.setOutputGainDb (outGainDb);
-            repaint();
-            break;
-        case DragTarget::CardMix:
-            if (dragCardIndex >= 0)
-            {
-                auto& card = effectCards[static_cast<size_t> (dragCardIndex)];
-                card.mix = juce::jlimit (0.0f, 1.0f, dragStartVal + dy);
-                audioProcessor.getDefaultEffectMix (card.type);
-                audioProcessor.setDefaultEffectMix (card.type, card.mix);
-                audioProcessor.getRegionStore().setEffectMix (card.type, card.mix);
-                audioProcessor.getRegionStore().applyMixToRegionsOfType (card.type, card.mix);
-                repaint();
-            }
-            break;
-        default:
-            break;
+        outGainDb = juce::jlimit (-24.0f, 12.0f, dragStartVal + dy * 24.0f);
+        audioProcessor.setOutputGainDb (outGainDb);
+        repaint();
     }
 }
 
 void VXDrawAudioProcessorEditor::mouseUp (const juce::MouseEvent&)
 {
     dragTarget = DragTarget::None;
-    dragCardIndex = -1;
 }

@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "UI/WaveformCanvas.h"
 #include "UI/EffectInspectorPanel.h"
+#include "UI/EffectCardComponent.h"
 #include <array>
 #include <limits>
 #include <memory>
@@ -25,18 +26,6 @@ public:
     void selectEffect (vxdraw::EffectType effect);
 
 private:
-    struct EffectCardModel
-    {
-        EffectType type;
-        const char* label;
-        juce::Colour accent;
-        float mix = 1.0f;
-        bool activeCard = false;
-        juce::Rectangle<int> bounds;
-        juce::Rectangle<int> bypassDotBounds;
-        juce::Rectangle<int> mixKnobBounds;
-    };
-
     void timerCallback() override;
     void scrollBarMoved (juce::ScrollBar* scrollBarThatHasMoved, double newRangeStart) override;
     void mouseDown (const juce::MouseEvent& e) override;
@@ -49,6 +38,7 @@ private:
     void refreshVisiblePeaks();
     void syncScrollBarRange();
     void updateLockState();
+    void syncEffectCardsFromState();
 
     void pushUndoSnapshot();
     void undoRegions();
@@ -59,10 +49,6 @@ private:
     static EffectType fromInspectorEffect (vxdraw::EffectType type) noexcept;
     juce::Colour colorForEffect (EffectType type) const noexcept;
     juce::String nameForEffect (EffectType type) const noexcept;
-
-    void drawMiniArcDial (juce::Graphics& g, juce::Rectangle<float> area, float norm,
-                          juce::Colour accent, const juce::String& topText,
-                          const juce::String& label);
 
     VXDrawAudioProcessor& audioProcessor;
     WaveformCanvas canvas;
@@ -79,7 +65,6 @@ private:
     bool shapeMode = false;
     bool wetSolo = false;
     float outGainDb = 0.0f;
-    int cardScrollOffset = 0;
 
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> undoStack;
     std::vector<std::array<EffectRegion, RegionStore::kMaxRegions>> redoStack;
@@ -87,21 +72,11 @@ private:
     juce::Rectangle<int> outSliderRect, saveBtnRect, moreBtnRect;
     juce::Rectangle<int> toolDrawRect, toolLoadRect, toolCutRect, toolPipetteRect;
     juce::Rectangle<int> clearRect, undoRect, redoRect, playRect, loopRect, toDawRect, snapRect, shapeRect;
-    juce::Rectangle<int> cardScrollRightRect;
 
-    std::array<EffectCardModel, 7> effectCards {{
-        { EffectType::Phone,   "PHONE",   juce::Colour (0xFFFF8A00), 1.0f, false },
-        { EffectType::Throw,   "THROW",   juce::Colour (0xFFFF5A36), 1.0f, false },
-        { EffectType::Reverse, "REVERSE", juce::Colour (0xFF29B6F6), 1.0f, false },
-        { EffectType::Stutter, "STUTTER", juce::Colour (0xFFFFD54F), 1.0f, true  },
-        { EffectType::Tape,    "TAPE",    juce::Colour (0xFFF48FB1), 1.0f, false },
-        { EffectType::Demon,   "DEMON",   juce::Colour (0xFF9575CD), 1.0f, false },
-        { EffectType::Doubler, "DOUBLER", juce::Colour (0xFF6E737A), 1.0f, false }
-    }};
+    std::array<std::unique_ptr<EffectCardComponent>, 7> effectCards;
 
-    enum class DragTarget { None, OutGain, CardMix };
+    enum class DragTarget { None, OutGain };
     DragTarget dragTarget = DragTarget::None;
-    int dragCardIndex = -1;
     int dragStartY = 0;
     float dragStartVal = 0.0f;
 

@@ -25,6 +25,8 @@ enum class EffectType
     Count
 };
 
+juce::Colour getEffectAccentColour (EffectType type) noexcept;
+
 struct EffectKnobSpec
 {
     juce::String paramId;
@@ -58,6 +60,7 @@ public:
     ArcKnobComponent (juce::AudioProcessorValueTreeState* state, bool isPrimary);
 
     void bindParameter (const EffectKnobSpec& spec, double initialValue);
+    void setAccentColour (juce::Colour colour) noexcept;
     void stepValue (int direction);
     double getValue() const noexcept { return currentValue; }
     double getNormalized() const noexcept;
@@ -75,10 +78,33 @@ private:
 
     juce::AudioProcessorValueTreeState* apvts = nullptr;
     bool primary = false;
+    juce::Colour accentColour { 0xffff5a36 };
     EffectKnobSpec spec;
     double currentValue = 0.0;
     float dragStartY = 0.0f;
     double dragStartVal = 0.0;
+};
+
+class WetSoloSwitchComponent : public juce::Component,
+                               private juce::Timer
+{
+public:
+    WetSoloSwitchComponent();
+    ~WetSoloSwitchComponent() override = default;
+
+    void setToggleState (bool isOn, bool notify = false);
+    bool getToggleState() const noexcept { return toggled; }
+
+    std::function<void (bool)> onToggleChanged;
+
+    void paint (juce::Graphics& g) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+
+private:
+    void timerCallback() override;
+
+    bool toggled = false;
+    float thumbPos = 0.0f;
 };
 
 class EffectInspectorPanel : public juce::Component,
@@ -101,6 +127,7 @@ public:
                           juce::AudioProcessorValueTreeState* apvts);
 
     void setActiveEffect (EffectType effect);
+    void setAccentColour (juce::Colour colour) noexcept;
     EffectType getActiveEffect() const noexcept { return activeEffect; }
     void switchTab (TopTab tab);
     void setEffectBypassed (EffectType effect, bool bypassed);
@@ -125,11 +152,12 @@ private:
     void initDefaultStates();
     void bindKnobCallbacks();
     void notifyEffectChanged();
+    void applyAccentToControls();
 
     void updateTopTabStyles();
     void updateDivButtonStyles();
-    void updateWetSoloButtonStyle (bool enabled);
-    void stylePillButton (juce::Button& btn, bool active, bool accentGold);
+    void updateWetSoloSwitchStyle (bool enabled);
+    void stylePillButton (juce::Button& btn, bool active, bool useAccent);
     void syncFromState();
     void applyPreset (int index);
     void resetCurrentEffect();
@@ -144,12 +172,13 @@ private:
     EffectType activeEffect = EffectType::Throw;
     TopTab currentTab = TopTab::Edit;
     int selectedDivIndex = 1;
+    juce::Colour accentColour { 0xffff5a36 };
 
     juce::TextButton presetsTabBtn { "PRESETS" };
     juce::TextButton editTabBtn    { "EDIT" };
     juce::TextButton moreTabBtn    { "MORE" };
 
-    juce::TextButton wetSoloBtn { "WET SOLO" };
+    WetSoloSwitchComponent wetSoloSwitch;
 
     std::array<juce::TextButton, 5> divButtons;
     ArcKnobComponent primaryKnob;
