@@ -507,10 +507,100 @@ void EffectInspectorPanel::setAccentColour (juce::Colour colour) noexcept
     repaint();
 }
 
+// Trong EffectInspectorPanel::buildProfiles() — khớp enum Phone(0)..Doubler(6)
 void EffectInspectorPanel::buildProfiles()
 {
-    // 0: Demon
+    // 0: Phone
     profiles[0] = {
+        EffectType::Phone, "PHONE",
+        { "PHONE", "RADIO", "MEGA" }, "phone_mode", "phone_wet_solo", "phone_bypass",
+        "0%", "100%",
+        { "phone_band", "DRIVE", 0.0, 100.0, 40.0, 1.0, "%" },
+        {
+            EffectKnobSpec { "phone_drive", "BAND",  0.0, 24.0, 6.0, 0.5, " dB", false, true },
+            EffectKnobSpec { "phone_noise", "NOISE", 0.0, 100.0, 20.0, 1.0, "%" },
+            EffectKnobSpec { "phone_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Cell",     "PHONE", true,  { { "phone_band", 40.0f }, { "phone_drive", 6.0f },  { "phone_noise", 15.0f } } },
+            { "Red Line", "RADIO", false, { { "phone_band", 75.0f }, { "phone_drive", 16.0f }, { "phone_noise", 35.0f } } },
+            { "Club",     "MEGA",  false, { { "phone_band", 88.0f }, { "phone_drive", 20.0f }, { "phone_noise", 10.0f } } }
+        }
+    };
+
+    // 1: Stutter
+    profiles[1] = {
+        EffectType::Stutter, "STUTTER",
+        { "SIMPLE", "ROLL", "BOUNCE" }, "stutter_mode", "stutter_wet_solo", "stutter_bypass",
+        "1/32", "2 BARS",
+        { "stutter_rate", "RATE", 0.0, 5.0, 2.0, 1.0, "", false, false, true },
+        {
+            EffectKnobSpec { "stutter_gate",   "GATE",   0.0, 100.0, 60.0, 1.0, "%" },
+            EffectKnobSpec { "stutter_jitter", "JITTER", 0.0, 100.0, 10.0, 1.0, "%" },
+            EffectKnobSpec { "stutter_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Dry Stutter", "SIMPLE", true,  { { "stutter_rate", 2.0f }, { "stutter_gate", 55.0f }, { "stutter_jitter", 0.0f } } },
+            { "Roll",        "COLOUR", true,  { { "stutter_rate", 0.0f }, { "stutter_gate", 80.0f }, { "stutter_jitter", 12.0f } } },
+            { "Bounce",      "FAVS",   false, { { "stutter_rate", 3.0f }, { "stutter_gate", 68.0f }, { "stutter_jitter", 25.0f } } }
+        }
+    };
+
+    // 2: Reverse
+    profiles[2] = {
+        EffectType::Reverse, "REVERSE",
+        { "SMOOTH", "BRIGHT", "DARK" }, "reverse_mode", "reverse_wet_solo", "reverse_bypass",
+        "1/16", "4 BARS",
+        { "reverse_length", "LENGTH", 0.0, 5.0, 4.0, 1.0, "", false, false, true },
+        {
+            EffectKnobSpec { "reverse_fade",  "SIZE",  0.0, 100.0, 35.0, 1.0, "%" },
+            EffectKnobSpec { "reverse_pitch", "TONE",  -12.0, 12.0, 0.0, 1.0, " st", true, true },
+            EffectKnobSpec { "reverse_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Half Bar Smooth", "SHORT",  true,  { { "reverse_length", 2.0f }, { "reverse_fade", 40.0f }, { "reverse_pitch", 0.0f } } },
+            { "One Bar Bright",  "LONG",   true,  { { "reverse_length", 4.0f }, { "reverse_fade", 55.0f }, { "reverse_pitch", 12.0f } } },
+            { "Quick Suck",      "COLOUR", false, { { "reverse_length", 1.0f }, { "reverse_fade", 75.0f }, { "reverse_pitch", -12.0f } } }
+        }
+    };
+
+    // 3: Throw
+    profiles[3] = {
+        EffectType::Throw, "THROW",
+        { "TAIL", "RISE", "WASH" }, "throw_mode", "throw_wet_solo", "throw_bypass",
+        "1/16", "4 BARS",
+        { "throw_length", "LENGTH", 0.0, 5.0, 3.0, 1.0, "", false, false, true },
+        {
+            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "%", false, false },
+            EffectKnobSpec { "throw_rise",    "RISE",    -12.0, 24.0, 12.0, 0.5, " dB", false, true },
+            EffectKnobSpec { "throw_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Vocal Tail", "TAIL", true,  { { "throw_length", 3.0f }, { "throw_repeats", 100.0f }, { "throw_rise", 12.0f } } },
+            { "Long Wash",  "WASH", false, { { "throw_length", 4.0f }, { "throw_repeats", 80.0f },  { "throw_rise", 6.0f } } }
+        }
+    };
+
+    // 4: Tape
+    profiles[4] = {
+        EffectType::Tape, "TAPE",
+        { "STOP", "SPIN", "WARBLE" }, "tape_mode", "tape_wet_solo", "tape_bypass",
+        "0%", "100%",
+        { "tape_sat", "SATURATION", 0.0, 100.0, 45.0, 1.0, "%" },
+        {
+            EffectKnobSpec { "tape_flutter", "FLUTTER", 0.0, 100.0, 25.0, 1.0, "%" },
+            EffectKnobSpec { "tape_age",     "AGE",     0.0, 100.0, 30.0, 1.0, "%" },
+            EffectKnobSpec { "tape_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Stop 1/4",    "ALL",  true,  { { "tape_sat", 50.0f }, { "tape_flutter", 20.0f }, { "tape_age", 35.0f } } },
+            { "Stop 1 Bar",  "FAVS", true,  { { "tape_sat", 65.0f }, { "tape_flutter", 35.0f }, { "tape_age", 55.0f } } },
+            { "Spin-up 1/4", "ALL",  false, { { "tape_sat", 78.0f }, { "tape_flutter", 60.0f }, { "tape_age", 75.0f } } }
+        }
+    };
+
+    // 5: Demon
+    profiles[5] = {
         EffectType::Demon, "DEMON",
         { "FULL", "LAYER", "ABYSS" }, "demon_mode", "demon_wet_solo", "demon_bypass",
         "-12 st", "+12 st",
@@ -528,8 +618,8 @@ void EffectInspectorPanel::buildProfiles()
         }
     };
 
-    // 1: Doubler
-    profiles[1] = {
+    // 6: Doubler
+    profiles[6] = {
         EffectType::Doubler, "DOUBLER",
         { "TIGHT", "WIDE", "STACK" }, "doubler_mode", "doubler_wet_solo", "doubler_bypass",
         "0%", "100%",
@@ -544,95 +634,6 @@ void EffectInspectorPanel::buildProfiles()
             { "Wide",      "WIDE",  true,  { { "doubler_width", 85.0f }, { "doubler_detune", 16.0f }, { "doubler_delay", 24.0f } } },
             { "Rap Stack", "STACK", false, { { "doubler_width", 95.0f }, { "doubler_detune", 22.0f }, { "doubler_delay", 18.0f } } },
             { "Haas",      "SPACE", false, { { "doubler_width", 75.0f }, { "doubler_detune", 4.0f },  { "doubler_delay", 36.0f } } }
-        }
-    };
-
-    // 2: Phone
-    profiles[2] = {
-        EffectType::Phone, "PHONE",
-        { "PHONE", "RADIO", "MEGA" }, "phone_mode", "phone_wet_solo", "phone_bypass",
-        "0%", "100%",
-        { "phone_band", "DRIVE", 0.0, 100.0, 40.0, 1.0, "%" },
-        {
-            EffectKnobSpec { "phone_drive", "BAND",  0.0, 24.0, 6.0, 0.5, " dB", false, true },
-            EffectKnobSpec { "phone_noise", "NOISE", 0.0, 100.0, 20.0, 1.0, "%" },
-            EffectKnobSpec { "phone_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Cell",     "PHONE", true,  { { "phone_band", 40.0f }, { "phone_drive", 6.0f },  { "phone_noise", 15.0f } } },
-            { "Red Line", "RADIO", false, { { "phone_band", 75.0f }, { "phone_drive", 16.0f }, { "phone_noise", 35.0f } } },
-            { "Club",     "MEGA",  false, { { "phone_band", 88.0f }, { "phone_drive", 20.0f }, { "phone_noise", 10.0f } } }
-        }
-    };
-
-    // 3: Reverse
-    profiles[3] = {
-        EffectType::Reverse, "REVERSE",
-        { "SMOOTH", "BRIGHT", "DARK" }, "reverse_mode", "reverse_wet_solo", "reverse_bypass",
-        "1/16", "4 BARS",
-        { "reverse_length", "LENGTH", 0.0, 5.0, 4.0, 1.0, "", false, false, true },
-        {
-            EffectKnobSpec { "reverse_fade",  "SIZE",  0.0, 100.0, 35.0, 1.0, "%" },
-            EffectKnobSpec { "reverse_pitch", "TONE",  -12.0, 12.0, 0.0, 1.0, " st", true, true },
-            EffectKnobSpec { "reverse_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Half Bar Smooth", "SHORT",  true,  { { "reverse_length", 2.0f }, { "reverse_fade", 40.0f }, { "reverse_pitch", 0.0f } } },
-            { "One Bar Bright",  "LONG",   true,  { { "reverse_length", 4.0f }, { "reverse_fade", 55.0f }, { "reverse_pitch", 12.0f } } },
-            { "Quick Suck",      "COLOUR", false, { { "reverse_length", 1.0f }, { "reverse_fade", 75.0f }, { "reverse_pitch", -12.0f } } }
-        }
-    };
-
-    // 4: Stutter
-    profiles[4] = {
-        EffectType::Stutter, "STUTTER",
-        { "SIMPLE", "ROLL", "BOUNCE" }, "stutter_mode", "stutter_wet_solo", "stutter_bypass",
-        "1/32", "2 BARS",
-        { "stutter_rate", "RATE", 0.0, 5.0, 2.0, 1.0, "", false, false, true },
-        {
-            EffectKnobSpec { "stutter_gate",   "GATE",   0.0, 100.0, 60.0, 1.0, "%" },
-            EffectKnobSpec { "stutter_jitter", "JITTER", 0.0, 100.0, 10.0, 1.0, "%" },
-            EffectKnobSpec { "stutter_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Dry Stutter", "SIMPLE", true,  { { "stutter_rate", 2.0f }, { "stutter_gate", 55.0f }, { "stutter_jitter", 0.0f } } },
-            { "Roll",        "COLOUR", true,  { { "stutter_rate", 0.0f }, { "stutter_gate", 80.0f }, { "stutter_jitter", 12.0f } } },
-            { "Bounce",      "FAVS",   false, { { "stutter_rate", 3.0f }, { "stutter_gate", 68.0f }, { "stutter_jitter", 25.0f } } }
-        }
-    };
-
-    // 5: Tape
-    profiles[5] = {
-        EffectType::Tape, "TAPE",
-        { "STOP", "SPIN", "WARBLE" }, "tape_mode", "tape_wet_solo", "tape_bypass",
-        "0%", "100%",
-        { "tape_sat", "SATURATION", 0.0, 100.0, 45.0, 1.0, "%" },
-        {
-            EffectKnobSpec { "tape_flutter", "FLUTTER", 0.0, 100.0, 25.0, 1.0, "%" },
-            EffectKnobSpec { "tape_age",     "AGE",     0.0, 100.0, 30.0, 1.0, "%" },
-            EffectKnobSpec { "tape_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Stop 1/4",    "ALL",  true,  { { "tape_sat", 50.0f }, { "tape_flutter", 20.0f }, { "tape_age", 35.0f } } },
-            { "Stop 1 Bar",  "FAVS", true,  { { "tape_sat", 65.0f }, { "tape_flutter", 35.0f }, { "tape_age", 55.0f } } },
-            { "Spin-up 1/4", "ALL",  false, { { "tape_sat", 78.0f }, { "tape_flutter", 60.0f }, { "tape_age", 75.0f } } }
-        }
-    };
-
-    // 6: Throw
-    profiles[6] = {
-        EffectType::Throw, "THROW",
-        { "TAIL", "RISE", "WASH" }, "throw_mode", "throw_wet_solo", "throw_bypass",
-        "1/16", "4 BARS",
-        { "throw_length", "LENGTH", 0.0, 5.0, 3.0, 1.0, "", false, false, true },
-        {
-            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "%", false, false },
-            EffectKnobSpec { "throw_rise",    "RISE",    -12.0, 24.0, 12.0, 0.5, " dB", false, true },
-            EffectKnobSpec { "throw_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Vocal Tail", "TAIL", true,  { { "throw_length", 3.0f }, { "throw_repeats", 100.0f }, { "throw_rise", 12.0f } } },
-            { "Long Wash",  "WASH", false, { { "throw_length", 4.0f }, { "throw_repeats", 80.0f },  { "throw_rise", 6.0f } } }
         }
     };
 }
@@ -794,9 +795,9 @@ void EffectInspectorPanel::syncFromState()
 
     const auto procSnap = processor.getEffectInspectorState (activeEffect);
     state.bypassed = procSnap.bypassed;
-    selectedModeIndex = juce::jlimit (0, 2, procSnap.modeIndex != 0 ? procSnap.modeIndex : procSnap.divIndex);
+    selectedModeIndex = juce::jlimit (0, 2, procSnap.modeIndex);
     state.modeIndex = selectedModeIndex;
-    state.divIndex  = selectedModeIndex;
+    state.divIndex  = procSnap.divIndex;
     updateModeButtonStyles();
 
     bool solo = processor.getWetSolo();
