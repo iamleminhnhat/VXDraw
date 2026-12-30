@@ -1,4 +1,3 @@
-// TapeEffect.cpp
 #include "TapeEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -12,6 +11,7 @@ void TapeEffect::prepare (double sampleRate)
     writePos = 0;
     ageStateL = 0.0f;
     ageStateR = 0.0f;
+    stopEnv = 1.0f;
 }
 
 void TapeEffect::setParameters (int divIdx, double satNorm, double flutterPct,
@@ -31,12 +31,15 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
     const float inL = std::isfinite (left)  ? left  : 0.0f;
     const float inR = std::isfinite (right) ? right : 0.0f;
 
+    const int mode = std::clamp (modeIndex, 0, 2);
     const double safeBpm = (bpm > 1.0 && std::isfinite (bpm)) ? bpm : 120.0;
     const double divMult = (divIndex == 0) ? 0.5
                          : (divIndex == 1) ? 1.0
                          : (divIndex == 2) ? 2.0
                          : (divIndex == 3) ? 4.0 : 1.5;
-    const double rateHz = std::clamp ((safeBpm / 240.0) * divMult * (0.5 + flutterAmt * 1.8), 0.15, 8.0);
+
+    const double flutterMult = (mode == 2) ? 2.4 : (mode == 1 ? 1.3 : 0.6);
+    const double rateHz = std::clamp ((safeBpm / 240.0) * divMult * (0.5 + flutterAmt * flutterMult), 0.15, 9.0);
     const double step = rateHz / sr;
 
     lfoPhase += step;
@@ -44,8 +47,8 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
         lfoPhase -= 1.0;
 
     const float mod = static_cast<float> (std::sin (lfoPhase * 6.283185307179586));
-    const float baseDelaySamples = static_cast<float> (sr * 0.012);
-    const float flutterDepth = static_cast<float> (sr * (0.0005 + flutterAmt * 0.0045));
+    const float baseDelaySamples = static_cast<float> (sr * (mode == 1 ? 0.018 : 0.012));
+    const float flutterDepth = static_cast<float> (sr * (0.0005 + flutterAmt * (mode == 2 ? 0.0095 : 0.0045)));
     const float delaySamples = std::clamp (baseDelaySamples + mod * flutterDepth,
                                              1.0f, static_cast<float> (delayL.size() - 2));
 
@@ -66,10 +69,15 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
     const float wetL = std::tanh (readInterp (delayL) * satDrive);
     const float wetR = std::tanh (readInterp (delayR) * satDrive);
 
-    const float fbAmt = (active && ! bypassed) ? 0.25f : 0.0f;
+    const float fbAmt = (active && ! bypassed) ? (mode == 1 ? 0.35f : 0.25f) : 0.0f;
     delayL[writePos] = std::tanh (inL + wetL * fbAmt);
     delayR[writePos] = std::tanh (inR + wetR * fbAmt);
     writePos = (writePos + 1) % delayL.size();
+
+    // STOP: kéo tốc độ/biên độ xuống êm khi active; SPIN: nâng lại; WARBLE: giữ ổn định
+    const float targetStop = (active && ! bypassed && mode == 0) ? 0.28f : 1.0f;
+    const float stopCoeff = (mode == 1) ? 0.003f : 0.0012f;
+    stopEnv += stopCoeff * (targetStop - stopEnv);
 
     if (! active || bypassed)
         return;
@@ -80,13 +88,14 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
     float outL = satL * 0.65f + wetL * 0.35f;
     float outR = satR * 0.65f + wetR * 0.35f;
 
-    const float lpAlpha = 0.85f - ageAmt * 0.62f;
+    const float lpAlpha = std::clamp (0.85f - ageAmt * 0.62f - (mode == 0 ? 0.22f : 0.0f), 0.08f, 0.95f);
     ageStateL += lpAlpha * (outL - ageStateL);
     ageStateR += lpAlpha * (outR - ageStateR);
 
     rng = rng * 1664525u + 1013904223u;
-    const float hiss = ((static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f) * (ageAmt * 0.008f);
+    const float hissScale = (mode == 2) ? 0.014f : 0.008f;
+    const float hiss = ((static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f) * (ageAmt * hissScale);
 
-    left  = std::clamp ((ageStateL + hiss) * levelGain, -2.0f, 2.0f);
-    right = std::clamp ((ageStateR - hiss * 0.7f) * levelGain, -2.0f, 2.0f);
+    left  = std::clamp ((ageStateL + hiss) * stopEnv * levelGain, -2.0f, 2.0f);
+    right = std::clamp ((ageStateR - hiss * 0.7f) * stopEnv * levelGain, -2.0f, 2.0f);
 }

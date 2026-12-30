@@ -12,6 +12,7 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
     {
         vxdraw::EffectInspectorPanel::EffectStateSnapshot def {};
         def.divIndex = 1;
+        def.modeIndex = 0;
         def.bottomValues[2] = 0.0;
         def.bypassed = false;
         loadSnapshotIntoAtomics (i, def);
@@ -103,6 +104,7 @@ void VXDrawAudioProcessor::loadSnapshotIntoAtomics (
 
     auto& dst = atomicInspectorStates[idx];
     dst.divIndex.store (snap.divIndex, std::memory_order_release);
+    dst.modeIndex.store (snap.modeIndex, std::memory_order_release);
     dst.primaryValue.store (snap.primaryValue, std::memory_order_release);
     dst.bottomValues[0].store (snap.bottomValues[0], std::memory_order_release);
     dst.bottomValues[1].store (snap.bottomValues[1], std::memory_order_release);
@@ -119,6 +121,7 @@ VXDrawAudioProcessor::readSnapshotFromAtomics (size_t idx) const noexcept
 
     const auto& src = atomicInspectorStates[idx];
     out.divIndex = src.divIndex.load (std::memory_order_acquire);
+    out.modeIndex = src.modeIndex.load (std::memory_order_acquire);
     out.primaryValue = src.primaryValue.load (std::memory_order_acquire);
     out.bottomValues[0] = src.bottomValues[0].load (std::memory_order_acquire);
     out.bottomValues[1] = src.bottomValues[1].load (std::memory_order_acquire);
@@ -257,21 +260,29 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     for (size_t idx = 0; idx < snapCopy.size(); ++idx)
         snapCopy[idx] = readSnapshotFromAtomics (idx);
 
-    const auto sPhone   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Phone)];
-    const auto sStutter = snapCopy[static_cast<size_t> (vxdraw::EffectType::Stutter)];
-    const auto sReverse = snapCopy[static_cast<size_t> (vxdraw::EffectType::Reverse)];
-    const auto sThrow   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Throw)];
-    const auto sTape    = snapCopy[static_cast<size_t> (vxdraw::EffectType::Tape)];
     const auto sDemon   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Demon)];
     const auto sDoubler = snapCopy[static_cast<size_t> (vxdraw::EffectType::Doubler)];
+    const auto sPhone   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Phone)];
+    const auto sReverse = snapCopy[static_cast<size_t> (vxdraw::EffectType::Reverse)];
+    const auto sStutter = snapCopy[static_cast<size_t> (vxdraw::EffectType::Stutter)];
+    const auto sTape    = snapCopy[static_cast<size_t> (vxdraw::EffectType::Tape)];
+    const auto sThrow   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Throw)];
 
-    phoneEffect.setParameters   (sPhone.primaryValue, sPhone.bottomValues[0], sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
-    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sStutter.bottomValues[2], sStutter.bypassed);
-    reverseEffect.setParameters (sReverse.divIndex, sReverse.primaryValue, sReverse.bottomValues[0], sReverse.bottomValues[1], sReverse.bottomValues[2], sReverse.bypassed);
-    throwEffect.setParameters   (sThrow.divIndex,   sThrow.primaryValue,   sThrow.bottomValues[0],   sThrow.bottomValues[1],   sThrow.bottomValues[2],   sThrow.bypassed);
-    tapeEffect.setParameters    (sTape.divIndex,    sTape.primaryValue,    sTape.bottomValues[0],    sTape.bottomValues[1],    sTape.bottomValues[2],    sTape.bypassed);
+    demonEffect.setMode   (sDemon.modeIndex);
+    doublerEffect.setMode (sDoubler.modeIndex);
+    phoneEffect.setMode   (sPhone.modeIndex);
+    reverseEffect.setMode (sReverse.modeIndex);
+    stutterEffect.setMode (sStutter.modeIndex);
+    tapeEffect.setMode    (sTape.modeIndex);
+    throwEffect.setMode   (sThrow.modeIndex);
+
     demonEffect.setParameters   (sDemon.divIndex,   sDemon.primaryValue,   sDemon.bottomValues[0],   sDemon.bottomValues[1],   sDemon.bottomValues[2],   sDemon.bypassed);
     doublerEffect.setParameters (sDoubler.divIndex, sDoubler.primaryValue, sDoubler.bottomValues[0], sDoubler.bottomValues[1], sDoubler.bottomValues[2], sDoubler.bypassed);
+    phoneEffect.setParameters   (sPhone.primaryValue, sPhone.bottomValues[0], sPhone.bottomValues[1], sPhone.bottomValues[2], sPhone.bypassed);
+    reverseEffect.setParameters (sReverse.divIndex, sReverse.primaryValue, sReverse.bottomValues[0], sReverse.bottomValues[1], sReverse.bottomValues[2], sReverse.bypassed);
+    stutterEffect.setParameters (sStutter.divIndex, sStutter.primaryValue, sStutter.bottomValues[0], sStutter.bottomValues[1], sStutter.bottomValues[2], sStutter.bypassed);
+    tapeEffect.setParameters    (sTape.divIndex,    sTape.primaryValue,    sTape.bottomValues[0],    sTape.bottomValues[1],    sTape.bottomValues[2],    sTape.bypassed);
+    throwEffect.setParameters   (sThrow.divIndex,   sThrow.primaryValue,   sThrow.bottomValues[0],   sThrow.bottomValues[1],   sThrow.bottomValues[2],   sThrow.bypassed);
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -297,13 +308,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float fxL = dryL;
             float fxR = dryR;
 
-            const bool runPhone   = (ev.type == EffectType::Phone   && ! sPhone.bypassed);
-            const bool runStutter = (ev.type == EffectType::Stutter && ! sStutter.bypassed);
-            const bool runReverse = (ev.type == EffectType::Reverse && ! sReverse.bypassed);
-            const bool runThrow   = (ev.type == EffectType::Throw   && ! sThrow.bypassed);
-            const bool runTape    = (ev.type == EffectType::Tape    && ! sTape.bypassed);
             const bool runDemon   = (ev.type == EffectType::Demon   && ! sDemon.bypassed);
             const bool runDoubler = (ev.type == EffectType::Doubler && ! sDoubler.bypassed);
+            const bool runPhone   = (ev.type == EffectType::Phone   && ! sPhone.bypassed);
+            const bool runReverse = (ev.type == EffectType::Reverse && ! sReverse.bypassed);
+            const bool runStutter = (ev.type == EffectType::Stutter && ! sStutter.bypassed);
+            const bool runTape    = (ev.type == EffectType::Tape    && ! sTape.bypassed);
+            const bool runThrow   = (ev.type == EffectType::Throw   && ! sThrow.bypassed);
 
             phoneEffect.processSample   (fxL, fxR, runPhone);
             stutterEffect.processSample (fxL, fxR, runStutter, bpm);
@@ -331,7 +342,6 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 }
                 else if (ev.type == EffectType::Reverse)
                 {
-                    // Swell hút vào chữ: giữ dry nhẹ hơn để phần reverse dâng rõ trước khi vào từ
                     const float dryGain = ev.layerWithDry ? 0.35f : (1.0f - mix * 0.75f);
                     outL = dryL * dryGain + fxL * mix;
                     outR = dryR * dryGain + fxR * mix;
@@ -383,6 +393,7 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         juce::ValueTree node ("Effect");
         node.setProperty ("index", static_cast<int> (i), nullptr);
         node.setProperty ("divIndex", s.divIndex, nullptr);
+        node.setProperty ("modeIndex", s.modeIndex, nullptr);
         node.setProperty ("primaryValue", s.primaryValue, nullptr);
         node.setProperty ("bottom0", s.bottomValues[0], nullptr);
         node.setProperty ("bottom1", s.bottomValues[1], nullptr);
@@ -449,6 +460,7 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
 
                 vxdraw::EffectInspectorPanel::EffectStateSnapshot snap {};
                 snap.divIndex = static_cast<int> (node.getProperty ("divIndex", 1));
+                snap.modeIndex = static_cast<int> (node.getProperty ("modeIndex", 0));
                 snap.primaryValue = static_cast<double> (node.getProperty ("primaryValue", 0.0));
                 snap.bottomValues[0] = static_cast<double> (node.getProperty ("bottom0", 0.0));
                 snap.bottomValues[1] = static_cast<double> (node.getProperty ("bottom1", 0.0));

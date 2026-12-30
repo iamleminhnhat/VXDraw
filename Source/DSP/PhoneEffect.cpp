@@ -1,4 +1,3 @@
-// PhoneEffect.cpp
 #include "PhoneEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -22,18 +21,42 @@ void PhoneEffect::prepare (double sampleRate, int samplesPerBlock)
 void PhoneEffect::setParameters (double bandN, double drivePct, double noisePct,
                                  double levelDb, bool isBypassed) noexcept
 {
-    bandNorm  = std::clamp (static_cast<float> (bandN), 0.0f, 1.0f);
+    bandNorm = std::clamp (static_cast<float> (bandN), 0.0f, 1.0f);
     const float d01 = std::clamp (static_cast<float> (drivePct) * 0.01f, 0.0f, 1.0f);
-    // Đường cong lũy thừa nhẹ để Drive nghe rõ từ sớm đến cuối dải
-    drive     = 1.0f + std::pow (d01, 0.75f) * 11.0f;
-    noiseAmt  = std::clamp (static_cast<float> (noisePct) * 0.01f, 0.0f, 1.0f) * 0.03f;
+    const int mode = std::clamp (modeIndex, 0, 2);
+
+    const float modeDriveMult = (mode == 2) ? 1.45f : (mode == 1 ? 1.15f : 1.0f);
+    drive     = (1.0f + std::pow (d01, 0.75f) * 11.0f) * modeDriveMult;
+
+    const float modeNoiseMult = (mode == 1) ? 1.8f : (mode == 2 ? 0.5f : 1.0f);
+    noiseAmt  = std::clamp (static_cast<float> (noisePct) * 0.01f, 0.0f, 1.0f) * 0.03f * modeNoiseMult;
     levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
     bypassed  = isBypassed;
 
-    const float hpHz = 240.0f + bandNorm * 780.0f;
-    const float lpHz = 1850.0f + bandNorm * 2650.0f;
+    float hpHz = 240.0f + bandNorm * 780.0f;
+    float lpHz = 1850.0f + bandNorm * 2650.0f;
+    float hpQ  = 0.75f;
+    float lpQ  = 0.85f;
+
+    if (mode == 1) // RADIO: hẹp dải hơn, có độ cộng hưởng nhẹ
+    {
+        hpHz = std::max (380.0f, hpHz * 1.15f);
+        lpHz = std::min (3200.0f, lpHz * 0.82f);
+        hpQ  = 1.05f;
+        lpQ  = 1.25f;
+    }
+    else if (mode == 2) // MEGA: đẩy mid-high dồn lực
+    {
+        hpHz = std::max (450.0f, hpHz * 1.25f);
+        lpHz = std::min (3900.0f, lpHz * 0.95f);
+        hpQ  = 1.20f;
+        lpQ  = 1.10f;
+    }
+
     hpf.setCutoffFrequency (hpHz);
+    hpf.setResonance (hpQ);
     lpf.setCutoffFrequency (lpHz);
+    lpf.setResonance (lpQ);
 }
 
 void PhoneEffect::processSample (float& left, float& right, bool active)

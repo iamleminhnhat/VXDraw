@@ -1,4 +1,3 @@
-// StutterEffect.cpp
 #include "StutterEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -25,10 +24,10 @@ double StutterEffect::divisionToBeats (int divIdx) noexcept
 {
     switch (divIdx)
     {
-        case 0:  return 1.0;    // 1/4
-        case 1:  return 0.5;    // 1/8
-        case 2:  return 0.25;   // 1/16
-        case 3:  return 0.125;  // 1/32
+        case 0:  return 1.0;
+        case 1:  return 0.5;
+        case 2:  return 0.25;
+        case 3:  return 0.125;
         default: return 0.5;
     }
 }
@@ -76,24 +75,24 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
     const double safeBpm = (bpm >= 40.0 && bpm <= 300.0 && std::isfinite (bpm)) ? bpm : 120.0;
     const double samplesPerBeat = (60.0 / safeBpm) * sr;
 
-    // rateNorm [0..1] dieu khien toc do ramp cua BUILD (hoac fallback neu rateVal nam trong [0..5])
     const double rateNorm = (rateVal > 1.0f)
         ? std::clamp (static_cast<double> (rateVal) / 5.0, 0.1, 1.0)
         : std::clamp (static_cast<double> (rateVal), 0.1, 1.0);
 
-    const bool isBuild = (divIndex == 4);
+    const int mode = std::clamp (modeIndex, 0, 2);
+    const bool isBuild = (divIndex == 4) || (mode == 1); // ROLL có xu hướng tăng tốc slice
 
     if (! wasActive || offset >= activeLen)
     {
         double beatsPerSlice = divisionToBeats (divIndex);
+        if (mode == 1) beatsPerSlice *= 0.5;
 
         if (isBuild)
         {
-            // Noi suy muot tu 1/4 (1.0 beat) xuong 1/32 (0.125 beat)
             const double shaped = std::pow (static_cast<double> (buildProgress), 1.35);
             beatsPerSlice = 1.0 + (0.125 - 1.0) * std::clamp (shaped, 0.0, 1.0);
 
-            const double step = 0.04 + 0.14 * rateNorm;
+            const double step = (mode == 1 ? 0.07 : 0.04) + 0.14 * rateNorm;
             buildProgress = static_cast<float> (std::min (1.0, static_cast<double> (buildProgress) + step));
         }
 
@@ -104,7 +103,7 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
 
         rng = rng * 1664525u + 1013904223u;
         const float rnd = (static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f;
-        const double jitterScale = isBuild ? 0.08 : 0.25;
+        const double jitterScale = (mode == 2) ? 0.35 : (isBuild ? 0.08 : 0.25);
 
         activeLen = std::clamp (
             static_cast<int> (std::llround (static_cast<double> (baseLen) * (1.0 + rnd * jitter * jitterScale))),
@@ -129,10 +128,17 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
             env *= std::max (0.0f, static_cast<float> (gateEnd - offset) / static_cast<float> (fade));
     }
 
+    // BOUNCE thêm nhịp nảy biên độ nhẹ theo từng slice
+    if (mode == 2 && activeLen > 0)
+    {
+        const float normPos = static_cast<float> (offset) / static_cast<float> (activeLen);
+        env *= (0.72f + 0.28f * std::sin (3.14159265f * normPos));
+    }
+
     left  = std::clamp (bufL[static_cast<size_t> (idx)] * env * levelGain, -2.0f, 2.0f);
     right = std::clamp (bufR[static_cast<size_t> (idx)] * env * levelGain, -2.0f, 2.0f);
 
     ++offset;
     if (offset >= activeLen)
-        offset = activeLen; // Kich hoat tinh lai slice o sample ke tiep
+        offset = activeLen;
 }

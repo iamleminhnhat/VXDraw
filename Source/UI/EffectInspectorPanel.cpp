@@ -10,13 +10,13 @@ juce::Colour getEffectAccentColour (EffectType type) noexcept
 {
     switch (type)
     {
+        case EffectType::Demon:   return juce::Colour (0xffb388ff);
+        case EffectType::Doubler: return juce::Colour (0xff4dd0e1);
         case EffectType::Phone:   return juce::Colour (0xffff9800);
-        case EffectType::Throw:   return juce::Colour (0xffff5722);
         case EffectType::Reverse: return juce::Colour (0xff5eb3ff);
         case EffectType::Stutter: return juce::Colour (0xffffd54f);
         case EffectType::Tape:    return juce::Colour (0xfff48fb1);
-        case EffectType::Demon:   return juce::Colour (0xffb388ff);
-        case EffectType::Doubler: return juce::Colour (0xff9aa0a6);
+        case EffectType::Throw:   return juce::Colour (0xffff5722);
         default:                  return juce::Colour (0xff9aa0a6);
     }
 }
@@ -28,7 +28,6 @@ const juce::Colour kCardSurface   { 0xff15171a };
 const juce::Colour kCardBorder    { 0xff23262c };
 const juce::Colour kBtnSurface    { 0xff1a1c20 };
 const juce::Colour kBtnBorder     { 0xff2b2e35 };
-const juce::Colour kTrackArc      { 0xff0c0d0f };
 const juce::Colour kTextMain      { 0xfff3f4f6 };
 const juce::Colour kTextMuted     { 0xff8b909a };
 
@@ -41,7 +40,7 @@ juce::String formatDivisionLabel (int idx)
         case 2:  return "1/4";
         case 3:  return "1/2";
         case 4:  return "1/1";
-        case 5:  return "2 BARS";
+        case 5:  return "4 BARS";
         default: return "1/1";
     }
 }
@@ -143,7 +142,7 @@ juce::String ArcKnobComponent::formatValueText() const
         return sign + juce::String (currentValue, 1) + spec.suffix;
     }
 
-    return juce::String (currentValue, 1) + spec.suffix;
+    return juce::String (currentValue, 0) + spec.suffix;
 }
 
 void ArcKnobComponent::paint (juce::Graphics& g)
@@ -161,7 +160,6 @@ void ArcKnobComponent::paint (juce::Graphics& g)
         const float radius = std::min (bounds.getWidth() * 0.40f, bounds.getHeight() * 0.38f);
         const float thickness = 11.0f;
 
-        // Glow nền quanh arc sáng
         if (norm > 0.01f)
         {
             juce::Path glowArc;
@@ -170,13 +168,11 @@ void ArcKnobComponent::paint (juce::Graphics& g)
             g.strokePath (glowArc, juce::PathStrokeType (thickness + 10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Track nền
         juce::Path bgArc;
         bgArc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
         g.setColour (juce::Colour (0xff23262d));
         g.strokePath (bgArc, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Tick dots nhỏ trên track
         for (int t = 0; t <= 6; ++t)
         {
             const float f = static_cast<float> (t) / 6.0f;
@@ -187,7 +183,6 @@ void ArcKnobComponent::paint (juce::Graphics& g)
             g.fillEllipse (tx - 1.6f, ty - 1.6f, 3.2f, 3.2f);
         }
 
-        // Arc giá trị
         if (norm > 0.002f)
         {
             juce::Path fgArc;
@@ -196,7 +191,6 @@ void ArcKnobComponent::paint (juce::Graphics& g)
             g.strokePath (fgArc, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Thumb trắng trượt trên arc
         const float thumbAng = activeEnd - juce::MathConstants<float>::halfPi;
         const float tx = centre.x + std::cos (thumbAng) * radius;
         const float ty = centre.y + std::sin (thumbAng) * radius;
@@ -205,17 +199,16 @@ void ArcKnobComponent::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white);
         g.fillEllipse (tx - 9.0f, ty - 9.0f, 18.0f, 18.0f);
 
-        // Giá trị trung tâm + label
         g.setColour (kTextMain);
-        g.setFont (juce::Font (juce::FontOptions (34.0f).withStyle ("Bold")));
+        g.setFont (juce::Font (juce::FontOptions (32.0f).withStyle ("Bold")));
         g.drawFittedText (formatValueText(),
-                         juce::Rectangle<float> (centre.x - radius * 0.85f, centre.y - 26.0f, radius * 1.70f, 40.0f).toNearestInt(),
+                         juce::Rectangle<float> (centre.x - radius * 0.88f, centre.y - 26.0f, radius * 1.76f, 40.0f).toNearestInt(),
                          juce::Justification::centred, 1);
 
         g.setColour (kTextMuted);
         g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
         g.drawFittedText (spec.label.toUpperCase(),
-                         juce::Rectangle<float> (centre.x - radius * 0.85f, centre.y + 12.0f, radius * 1.70f, 18.0f).toNearestInt(),
+                         juce::Rectangle<float> (centre.x - radius * 0.88f, centre.y + 12.0f, radius * 1.76f, 18.0f).toNearestInt(),
                          juce::Justification::centred, 1);
     }
     else
@@ -225,7 +218,6 @@ void ArcKnobComponent::paint (juce::Graphics& g)
         const float radius = std::min (knobArea.getWidth(), knobArea.getHeight()) * 0.40f;
         const float arcR = radius;
 
-        // Glow mỏng quanh arc
         if (norm > 0.01f)
         {
             juce::Path glowArc;
@@ -247,7 +239,6 @@ void ArcKnobComponent::paint (juce::Graphics& g)
             g.strokePath (fgArc, juce::PathStrokeType (2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // Thân knob tối đặc
         const float bodyR = std::max (6.0f, arcR - 4.0f);
         juce::ColourGradient knobGrad (
             juce::Colour (0xff22252b), centre.x, centre.y - bodyR,
@@ -256,14 +247,12 @@ void ArcKnobComponent::paint (juce::Graphics& g)
         g.setGradientFill (knobGrad);
         g.fillEllipse (centre.x - bodyR, centre.y - bodyR, bodyR * 2.0f, bodyR * 2.0f);
 
-        // Chấm chỉ thị trắng
         const float ptrAng = activeEnd - juce::MathConstants<float>::halfPi;
         const float px = centre.x + std::cos (ptrAng) * (bodyR * 0.64f);
         const float py = centre.y + std::sin (ptrAng) * (bodyR * 0.64f);
         g.setColour (juce::Colours::white);
         g.fillEllipse (px - 2.3f, py - 2.3f, 4.6f, 4.6f);
 
-        // Nhãn dưới card
         g.setColour (kTextMuted);
         g.setFont (juce::Font (juce::FontOptions (9.5f).withStyle ("Bold")));
         g.drawFittedText (spec.label.toUpperCase(),
@@ -386,12 +375,17 @@ void EffectInspectorPanel::PresetModel::paintListBoxItem (int rowNumber, juce::G
     if (rowNumber < 0 || rowNumber >= static_cast<int> (profile.presets.size()))
         return;
 
+    const auto& item = profile.presets[static_cast<size_t> (rowNumber)];
     const auto accent = owner.accentColour;
+
     g.fillAll (rowIsSelected ? accent.withMultipliedAlpha (0.22f).interpolatedWith (kBtnSurface, 0.55f) : kBtnSurface);
     g.setColour (rowIsSelected ? accent.brighter (0.2f) : kTextMain);
-    g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
-    g.drawText (profile.presets[static_cast<size_t> (rowNumber)].first,
-                12, 0, width - 24, height, juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (12.5f).withStyle ("Bold")));
+    g.drawText (item.name, 12, 0, width - 110, height, juce::Justification::centredLeft);
+
+    g.setColour (kTextMuted);
+    g.setFont (juce::Font (juce::FontOptions (9.5f).withStyle ("Bold")));
+    g.drawText (item.category.toUpperCase(), width - 98, 0, 86, height, juce::Justification::centredRight);
 }
 
 void EffectInspectorPanel::PresetModel::listBoxItemClicked (int row, const juce::MouseEvent&)
@@ -450,7 +444,8 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
             auto& state = effectStates[idx];
 
             selectedModeIndex = i;
-            state.divIndex = i;
+            state.modeIndex = i;
+            state.divIndex  = i;
             updateModeButtonStyles();
 
             if (apvts != nullptr)
@@ -514,39 +509,64 @@ void EffectInspectorPanel::setAccentColour (juce::Colour colour) noexcept
 
 void EffectInspectorPanel::buildProfiles()
 {
+    // 0: Demon
     profiles[0] = {
-        EffectType::Phone, "PHONE",
-        { "SMOOTH", "BRIGHT", "DARK" }, "phone_mode", "phone_wet_solo", "phone_bypass",
-        "LOW", "WIDE",
-        { "phone_band", "BANDWIDTH", 0.0, 100.0, 50.0, 1.0, "%" },
+        EffectType::Demon, "DEMON",
+        { "FULL", "LAYER", "ABYSS" }, "demon_mode", "demon_wet_solo", "demon_bypass",
+        "-12 st", "+12 st",
+        { "demon_shift", "PITCH", -12.0, 12.0, -12.0, 1.0, " st", true, true },
         {
-            EffectKnobSpec { "phone_drive", "DRIVE", 0.0, 24.0, 6.0, 0.5, " dB", false, true },
+            EffectKnobSpec { "demon_growl", "GROWL", 0.0, 100.0, 50.0, 1.0, "%" },
+            EffectKnobSpec { "demon_sub",   "SUB",   0.0, 100.0, 40.0, 1.0, "%" },
+            EffectKnobSpec { "demon_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Full Demon",  "FULL",  true,  { { "demon_shift", -12.0f }, { "demon_growl", 70.0f }, { "demon_sub", 60.0f } } },
+            { "Light Layer", "LAYER", false, { { "demon_shift", -5.0f },  { "demon_growl", 35.0f }, { "demon_sub", 30.0f } } },
+            { "Abyss Build", "BUILD", true,  { { "demon_shift", -12.0f }, { "demon_growl", 85.0f }, { "demon_sub", 80.0f } } },
+            { "Throat Grit", "HEAVY", false, { { "demon_shift", -7.0f },  { "demon_growl", 92.0f }, { "demon_sub", 50.0f } } }
+        }
+    };
+
+    // 1: Doubler
+    profiles[1] = {
+        EffectType::Doubler, "DOUBLER",
+        { "TIGHT", "WIDE", "STACK" }, "doubler_mode", "doubler_wet_solo", "doubler_bypass",
+        "0%", "100%",
+        { "doubler_width", "WIDTH", 0.0, 100.0, 65.0, 1.0, "%" },
+        {
+            EffectKnobSpec { "doubler_detune", "DETUNE", 0.0, 50.0, 12.0, 0.5, " ct" },
+            EffectKnobSpec { "doubler_delay",  "DELAY",  5.0, 60.0, 22.0, 1.0, " ms" },
+            EffectKnobSpec { "doubler_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+        },
+        {
+            { "Tight",     "TIGHT", true,  { { "doubler_width", 35.0f }, { "doubler_detune", 8.0f },  { "doubler_delay", 12.0f } } },
+            { "Wide",      "WIDE",  true,  { { "doubler_width", 85.0f }, { "doubler_detune", 16.0f }, { "doubler_delay", 24.0f } } },
+            { "Rap Stack", "STACK", false, { { "doubler_width", 95.0f }, { "doubler_detune", 22.0f }, { "doubler_delay", 18.0f } } },
+            { "Haas",      "SPACE", false, { { "doubler_width", 75.0f }, { "doubler_detune", 4.0f },  { "doubler_delay", 36.0f } } }
+        }
+    };
+
+    // 2: Phone
+    profiles[2] = {
+        EffectType::Phone, "PHONE",
+        { "PHONE", "RADIO", "MEGA" }, "phone_mode", "phone_wet_solo", "phone_bypass",
+        "0%", "100%",
+        { "phone_band", "DRIVE", 0.0, 100.0, 40.0, 1.0, "%" },
+        {
+            EffectKnobSpec { "phone_drive", "BAND",  0.0, 24.0, 6.0, 0.5, " dB", false, true },
             EffectKnobSpec { "phone_noise", "NOISE", 0.0, 100.0, 20.0, 1.0, "%" },
             EffectKnobSpec { "phone_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
         {
-            { "Classic GSM", { { "phone_band", 45.0f }, { "phone_drive", 9.0f }, { "phone_noise", 30.0f } } },
-            { "Megaphone",   { { "phone_band", 75.0f }, { "phone_drive", 16.0f }, { "phone_noise", 15.0f } } }
+            { "Cell",     "PHONE", true,  { { "phone_band", 40.0f }, { "phone_drive", 6.0f },  { "phone_noise", 15.0f } } },
+            { "Red Line", "RADIO", false, { { "phone_band", 75.0f }, { "phone_drive", 16.0f }, { "phone_noise", 35.0f } } },
+            { "Club",     "MEGA",  false, { { "phone_band", 88.0f }, { "phone_drive", 20.0f }, { "phone_noise", 10.0f } } }
         }
     };
 
-    profiles[1] = {
-        EffectType::Stutter, "STUTTER",
-        { "SMOOTH", "BRIGHT", "DARK" }, "stutter_mode", "stutter_wet_solo", "stutter_bypass",
-        "1/32", "2 BARS",
-        { "stutter_rate", "RATE", 0.0, 5.0, 4.0, 1.0, "", false, false, true },
-        {
-            EffectKnobSpec { "stutter_gate",   "GATE",   0.0, 100.0, 60.0, 1.0, "%" },
-            EffectKnobSpec { "stutter_jitter", "JITTER", 0.0, 100.0, 10.0, 1.0, "%" },
-            EffectKnobSpec { "stutter_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Tight Chop", { { "stutter_rate", 4.0f }, { "stutter_gate", 50.0f } } },
-            { "Riser Pump", { { "stutter_rate", 2.0f }, { "stutter_gate", 85.0f } } }
-        }
-    };
-
-    profiles[2] = {
+    // 3: Reverse
+    profiles[3] = {
         EffectType::Reverse, "REVERSE",
         { "SMOOTH", "BRIGHT", "DARK" }, "reverse_mode", "reverse_wet_solo", "reverse_bypass",
         "1/16", "4 BARS",
@@ -557,30 +577,34 @@ void EffectInspectorPanel::buildProfiles()
             EffectKnobSpec { "reverse_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
         {
-            { "Swell Back", { { "reverse_length", 4.0f }, { "reverse_fade", 60.0f } } },
-            { "Octave Flip",{ { "reverse_length", 2.0f }, { "reverse_pitch", 12.0f } } }
+            { "Half Bar Smooth", "SHORT",  true,  { { "reverse_length", 2.0f }, { "reverse_fade", 40.0f }, { "reverse_pitch", 0.0f } } },
+            { "One Bar Bright",  "LONG",   true,  { { "reverse_length", 4.0f }, { "reverse_fade", 55.0f }, { "reverse_pitch", 12.0f } } },
+            { "Quick Suck",      "COLOUR", false, { { "reverse_length", 1.0f }, { "reverse_fade", 75.0f }, { "reverse_pitch", -12.0f } } }
         }
     };
 
-    profiles[3] = {
-        EffectType::Throw, "THROW",
-        { "SMOOTH", "BRIGHT", "DARK" }, "throw_mode", "throw_wet_solo", "throw_bypass",
-        "1/16", "4 BARS",
-        { "throw_length", "LENGTH", 0.0, 5.0, 3.0, 1.0, "", false, false, true },
+    // 4: Stutter
+    profiles[4] = {
+        EffectType::Stutter, "STUTTER",
+        { "SIMPLE", "ROLL", "BOUNCE" }, "stutter_mode", "stutter_wet_solo", "stutter_bypass",
+        "1/32", "2 BARS",
+        { "stutter_rate", "RATE", 0.0, 5.0, 2.0, 1.0, "", false, false, true },
         {
-            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "%", false, false },
-            EffectKnobSpec { "throw_rise",    "RISE",    -12.0, 24.0, 12.0, 0.5, " dB", false, true },
-            EffectKnobSpec { "throw_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+            EffectKnobSpec { "stutter_gate",   "GATE",   0.0, 100.0, 60.0, 1.0, "%" },
+            EffectKnobSpec { "stutter_jitter", "JITTER", 0.0, 100.0, 10.0, 1.0, "%" },
+            EffectKnobSpec { "stutter_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
         {
-            { "Vocal Tail", { { "throw_length", 3.0f }, { "throw_repeats", 100.0f }, { "throw_rise", 12.0f } } },
-            { "Long Wash",  { { "throw_length", 4.0f }, { "throw_repeats", 80.0f },  { "throw_rise", 6.0f } } }
+            { "Dry Stutter", "SIMPLE", true,  { { "stutter_rate", 2.0f }, { "stutter_gate", 55.0f }, { "stutter_jitter", 0.0f } } },
+            { "Roll",        "COLOUR", true,  { { "stutter_rate", 0.0f }, { "stutter_gate", 80.0f }, { "stutter_jitter", 12.0f } } },
+            { "Bounce",      "FAVS",   false, { { "stutter_rate", 3.0f }, { "stutter_gate", 68.0f }, { "stutter_jitter", 25.0f } } }
         }
     };
 
-    profiles[4] = {
+    // 5: Tape
+    profiles[5] = {
         EffectType::Tape, "TAPE",
-        { "SMOOTH", "BRIGHT", "DARK" }, "tape_mode", "tape_wet_solo", "tape_bypass",
+        { "STOP", "SPIN", "WARBLE" }, "tape_mode", "tape_wet_solo", "tape_bypass",
         "0%", "100%",
         { "tape_sat", "SATURATION", 0.0, 100.0, 45.0, 1.0, "%" },
         {
@@ -589,40 +613,26 @@ void EffectInspectorPanel::buildProfiles()
             EffectKnobSpec { "tape_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
         {
-            { "Warm Reel", { { "tape_sat", 55.0f }, { "tape_flutter", 15.0f }, { "tape_age", 25.0f } } },
-            { "Lo-Fi Warble",{ { "tape_sat", 78.0f }, { "tape_flutter", 65.0f }, { "tape_age", 80.0f } } }
+            { "Stop 1/4",    "ALL",  true,  { { "tape_sat", 50.0f }, { "tape_flutter", 20.0f }, { "tape_age", 35.0f } } },
+            { "Stop 1 Bar",  "FAVS", true,  { { "tape_sat", 65.0f }, { "tape_flutter", 35.0f }, { "tape_age", 55.0f } } },
+            { "Spin-up 1/4", "ALL",  false, { { "tape_sat", 78.0f }, { "tape_flutter", 60.0f }, { "tape_age", 75.0f } } }
         }
     };
 
-    profiles[5] = {
-        EffectType::Demon, "DEMON",
-        { "SMOOTH", "BRIGHT", "DARK" }, "demon_mode", "demon_wet_solo", "demon_bypass",
-        "-12 st", "+12 st",
-        { "demon_shift", "FORMANT", -12.0, 12.0, -5.0, 0.5, " st", false, true },
-        {
-            EffectKnobSpec { "demon_growl", "GROWL", 0.0, 100.0, 50.0, 1.0, "%" },
-            EffectKnobSpec { "demon_sub",   "SUB",   0.0, 100.0, 40.0, 1.0, "%" },
-            EffectKnobSpec { "demon_level", "LEVEL", -24.0, 12.0, 0.0, 0.5, " dB", false, true }
-        },
-        {
-            { "Abyssal", { { "demon_shift", -7.0f }, { "demon_growl", 70.0f }, { "demon_sub", 60.0f } } },
-            { "Demonic", { { "demon_shift", -12.0f }, { "demon_growl", 90.0f }, { "demon_sub", 80.0f } } }
-        }
-    };
-
+    // 6: Throw
     profiles[6] = {
-        EffectType::Doubler, "DOUBLER",
-        { "SMOOTH", "BRIGHT", "DARK" }, "doubler_mode", "doubler_wet_solo", "doubler_bypass",
-        "0%", "100%",
-        { "doubler_width", "WIDTH", 0.0, 100.0, 65.0, 1.0, "%" },
+        EffectType::Throw, "THROW",
+        { "TAIL", "RISE", "WASH" }, "throw_mode", "throw_wet_solo", "throw_bypass",
+        "1/16", "4 BARS",
+        { "throw_length", "LENGTH", 0.0, 5.0, 3.0, 1.0, "", false, false, true },
         {
-            EffectKnobSpec { "doubler_detune", "DETUNE", 0.0, 50.0, 12.0, 0.5, " ct" },
-            EffectKnobSpec { "doubler_delay",  "DELAY",  5.0, 60.0, 22.0, 1.0, " ms" },
-            EffectKnobSpec { "doubler_level",  "LEVEL",  -24.0, 12.0, 0.0, 0.5, " dB", false, true }
+            EffectKnobSpec { "throw_repeats", "REPEATS", 0.0, 100.0, 100.0, 1.0, "%", false, false },
+            EffectKnobSpec { "throw_rise",    "RISE",    -12.0, 24.0, 12.0, 0.5, " dB", false, true },
+            EffectKnobSpec { "throw_level",   "LEVEL",   -24.0, 12.0, 0.0, 0.5, " dB", false, true }
         },
         {
-            { "Wide Hook", { { "doubler_width", 85.0f }, { "doubler_detune", 15.0f } } },
-            { "Chorus Vox",{ { "doubler_width", 70.0f }, { "doubler_detune", 28.0f }, { "doubler_delay", 35.0f } } }
+            { "Vocal Tail", "TAIL", true,  { { "throw_length", 3.0f }, { "throw_repeats", 100.0f }, { "throw_rise", 12.0f } } },
+            { "Long Wash",  "WASH", false, { { "throw_length", 4.0f }, { "throw_repeats", 80.0f },  { "throw_rise", 6.0f } } }
         }
     };
 }
@@ -633,6 +643,7 @@ void EffectInspectorPanel::initDefaultStates()
     {
         const auto& p = profiles[i];
         effectStates[i].divIndex = 0;
+        effectStates[i].modeIndex = 0;
         effectStates[i].primaryValue = p.primaryKnob.defaultVal;
         effectStates[i].bottomValues = {
             p.bottomKnobs[0].defaultVal,
@@ -783,8 +794,9 @@ void EffectInspectorPanel::syncFromState()
 
     const auto procSnap = processor.getEffectInspectorState (activeEffect);
     state.bypassed = procSnap.bypassed;
-    selectedModeIndex = juce::jlimit (0, 2, procSnap.divIndex);
-    state.divIndex = selectedModeIndex;
+    selectedModeIndex = juce::jlimit (0, 2, procSnap.modeIndex != 0 ? procSnap.modeIndex : procSnap.divIndex);
+    state.modeIndex = selectedModeIndex;
+    state.divIndex  = selectedModeIndex;
     updateModeButtonStyles();
 
     bool solo = processor.getWetSolo();
@@ -809,9 +821,9 @@ void EffectInspectorPanel::applyPreset (int index)
 
     const auto& preset = profile.presets[static_cast<size_t> (index)];
     auto& state = effectStates[static_cast<size_t> (activeEffect)];
-    state.activePresetName = preset.first;
+    state.activePresetName = preset.name;
 
-    for (const auto& [paramId, value] : preset.second)
+    for (const auto& [paramId, value] : preset.params)
     {
         if (paramId == profile.primaryKnob.paramId)
             state.primaryValue = juce::jlimit (profile.primaryKnob.minVal, profile.primaryKnob.maxVal, static_cast<double> (value));
@@ -835,6 +847,7 @@ void EffectInspectorPanel::resetCurrentEffect()
     auto& state = effectStates[static_cast<size_t> (activeEffect)];
 
     state.divIndex = 0;
+    state.modeIndex = 0;
     state.primaryValue = profile.primaryKnob.defaultVal;
     state.bottomValues = {
         profile.bottomKnobs[0].defaultVal,
@@ -869,7 +882,6 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
 {
     g.fillAll (kBgPanel);
 
-    // Thanh tab nền tối
     g.setColour (juce::Colour (0xff15171b));
     g.fillRoundedRectangle (topBarBounds.toFloat(), 9.0f);
     g.setColour (kCardBorder);
@@ -884,7 +896,6 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (15.0f).withStyle ("Bold")));
         g.drawText (profile.title, 18, 66, 130, 26, juce::Justification::centredLeft);
 
-        // Pill WET SOLO
         const juce::Rectangle<float> pill (static_cast<float> (getWidth() - 156), 69.0f, 76.0f, 22.0f);
         g.setColour (juce::Colour (0xff1a1d22));
         g.fillRoundedRectangle (pill, 11.0f);
@@ -898,13 +909,11 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (9.5f).withStyle ("Bold")));
         g.drawText (state.wetSolo ? "ON" : "OFF", getWidth() - 75, 69, 24, 22, juce::Justification::centredRight);
 
-        // Khung lớn cho primary knob
         g.setColour (kCardSurface);
         g.fillRoundedRectangle (heroCardBounds.toFloat(), 14.0f);
         g.setColour (kCardBorder);
         g.drawRoundedRectangle (heroCardBounds.toFloat(), 14.0f, 1.0f);
 
-        // Nhãn min/max 2 góc đáy khung
         g.setColour (kTextMuted);
         g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
         g.drawText (profile.minRangeLabel, heroCardBounds.getX() + 14, heroCardBounds.getBottom() - 32, 66, 20,
@@ -912,7 +921,6 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         g.drawText (profile.maxRangeLabel, heroCardBounds.getRight() - 80, heroCardBounds.getBottom() - 32, 66, 20,
                    juce::Justification::centredRight);
 
-        // 3 card knob nhỏ dưới
         for (const auto& card : bottomCardBounds)
         {
             g.setColour (kCardSurface);

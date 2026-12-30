@@ -1,4 +1,3 @@
-// DoublerEffect.cpp
 #include "DoublerEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -33,8 +32,8 @@ void DoublerEffect::processSample (float& left, float& right, bool active)
     bufR[writePos] = inR;
 
     const double twoPi = 6.283185307179586;
+    const int mode = std::clamp (modeIndex, 0, 2);
 
-    // 0..3: 1/4, 1/8, 1/16, 1/32 ảnh hưởng nhịp LFO & độ lệch tap rõ rệt hơn; 4: BUILD quét rộng
     const double divScale = (divIndex == 0) ? 0.50
                           : (divIndex == 1) ? 1.00
                           : (divIndex == 2) ? 1.75
@@ -44,15 +43,17 @@ void DoublerEffect::processSample (float& left, float& right, bool active)
                                   : (divIndex == 2) ? 2.0
                                   : (divIndex == 3) ? -4.0 : 12.0;
 
+    const double modeDelayOffset = (mode == 0) ? -6.0 : (mode == 1 ? 14.0 : 6.0);
     const double modHz = std::clamp ((0.35 + (detuneCents / 50.0) * 2.2) * divScale, 0.15, 9.0);
     lfoPhase += modHz / sr;
     if (lfoPhase >= 1.0) lfoPhase -= 1.0;
 
     const float mod = static_cast<float> (std::sin (twoPi * lfoPhase));
     const double maxSamples = static_cast<double> (bufL.size() - 4);
-    const double effectiveDelayMs = std::clamp (static_cast<double> (delayMs) + divDelayOffsetMs, 2.0, 140.0);
+    const double effectiveDelayMs = std::clamp (static_cast<double> (delayMs) + divDelayOffsetMs + modeDelayOffset, 2.0, 140.0);
     const double baseDelay = std::clamp (effectiveDelayMs * 0.001 * sr, 1.0, maxSamples);
-    const double depth = (detuneCents / 50.0) * 0.0035 * sr;
+    const double depthScale = (mode == 2) ? 1.45 : (mode == 0 ? 0.65 : 1.15);
+    const double depth = (detuneCents / 50.0) * 0.0035 * sr * depthScale;
 
     auto readFrac = [&] (const std::array<float, 8192>& buf, double d) -> float
     {
@@ -69,17 +70,21 @@ void DoublerEffect::processSample (float& left, float& right, bool active)
 
     const float tapL = readFrac (bufL, baseDelay + mod * depth);
     const float tapR = readFrac (bufR, baseDelay - mod * depth);
+    const float tap2L = readFrac (bufL, baseDelay * 1.35 - mod * depth * 0.7);
+    const float tap2R = readFrac (bufR, baseDelay * 1.35 + mod * depth * 0.7);
 
     writePos = (writePos + 1) % bufL.size();
 
     if (! active || bypassed)
         return;
 
-    const float mixL = inL * 0.60f + tapR * 0.50f;
-    const float mixR = inR * 0.60f + tapL * 0.50f;
+    const float stackMix = (mode == 2) ? 0.35f : 0.0f;
+    const float mixL = inL * 0.60f + tapR * 0.50f + tap2R * stackMix;
+    const float mixR = inR * 0.60f + tapL * 0.50f + tap2L * stackMix;
 
+    const float widthBoost = (mode == 1) ? 0.35f : (mode == 0 ? -0.15f : 0.15f);
     const float mid  = 0.5f * (mixL + mixR);
-    const float side = 0.5f * (mixL - mixR) * (0.4f + width);
+    const float side = 0.5f * (mixL - mixR) * std::max (0.1f, 0.4f + width + widthBoost);
 
     left  = std::clamp ((mid + side) * levelGain, -2.0f, 2.0f);
     right = std::clamp ((mid - side) * levelGain, -2.0f, 2.0f);

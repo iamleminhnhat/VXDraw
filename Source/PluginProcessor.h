@@ -75,6 +75,7 @@ private:
     struct AtomicEffectSnapshot
     {
         std::atomic<int> divIndex { 1 };
+        std::atomic<int> modeIndex { 0 };
         std::atomic<double> primaryValue { 0.0 };
         std::array<std::atomic<double>, 3> bottomValues {
             std::atomic<double> { 0.0 },
@@ -96,8 +97,8 @@ private:
 
     std::atomic<float> currentPlayheadBeat { 0.0f };
     std::atomic<double> currentBpm { 120.0 };
-    std::atomic<bool> syncTempoWithDaw { true }; // Luon mac dinh sync tempo DAW
-    std::atomic<bool> isPluginBypassed { false }; // false = effect active (khong bypass)
+    std::atomic<bool> syncTempoWithDaw { true };
+    std::atomic<bool> isPluginBypassed { false };
     std::atomic<bool> isWetSolo { false };
     std::atomic<float> outputGainDb { 0.0f };
 

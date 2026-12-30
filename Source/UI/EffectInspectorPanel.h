@@ -41,6 +41,14 @@ struct EffectKnobSpec
     bool isDivisionIndex = false;
 };
 
+struct EffectPresetItem
+{
+    juce::String name;
+    juce::String category;
+    bool favorite = false;
+    std::vector<std::pair<juce::String, float>> params;
+};
+
 struct EffectProfile
 {
     EffectType type = EffectType::Phone;
@@ -53,7 +61,7 @@ struct EffectProfile
     juce::String maxRangeLabel { "4 BARS" };
     EffectKnobSpec primaryKnob;
     std::array<EffectKnobSpec, 3> bottomKnobs;
-    std::vector<std::pair<juce::String, std::vector<std::pair<juce::String, float>>>> presets;
+    std::vector<EffectPresetItem> presets;
 };
 
 class ArcKnobComponent : public juce::Component
@@ -119,6 +127,7 @@ public:
     struct EffectStateSnapshot
     {
         int divIndex = 0;
+        int modeIndex = 0;
         double primaryValue = 0.0;
         std::array<double, 3> bottomValues { 0.0, 0.0, 0.0 };
         bool wetSolo = false;

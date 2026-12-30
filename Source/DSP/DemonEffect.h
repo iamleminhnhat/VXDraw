@@ -1,4 +1,3 @@
-// DemonEffect.h
 #pragma once
 #include <vector>
 
@@ -6,6 +5,7 @@ class DemonEffect
 {
 public:
     void prepare (double sampleRate);
+    void setMode (int modeIdx) noexcept { modeIndex = modeIdx; }
     void setParameters (int divIndex, double formantSemis, double growlPct,
                         double subPct, double levelDb, bool bypassed) noexcept;
     void processSample (float& left, float& right, bool active);
@@ -13,6 +13,7 @@ public:
 private:
     double sr = 44100.0;
     int divIndex = 1;
+    int modeIndex = 0; // 0: FULL, 1: LAYER, 2: ABYSS
     float formantSemis = -5.0f;
     float growl = 0.5f;
     float sub = 0.4f;

@@ -5,6 +5,7 @@ class ReverseEffect
 {
 public:
     void prepare (double sampleRate);
+    void setMode (int modeIdx) noexcept { modeIndex = modeIdx; }
     void setParameters (int divIndex, double lengthVal, double fadePct,
                         double pitchSemis, double levelDb, bool bypassed) noexcept;
     void pushSample (float left, float right);
@@ -22,13 +23,18 @@ private:
     int captureAnchorPos = 0;
     double readOffset = 0.0;
     double swellLenSamples = 22050.0;
-    double swellProgress = 0.0; // 0.0 -> 1.0 (builds into the word)
+    double swellProgress = 0.0;
 
     float prevOutL = 0.0f;
     float prevOutR = 0.0f;
+    float toneLpL = 0.0f;
+    float toneLpR = 0.0f;
+    float toneHpStateL = 0.0f;
+    float toneHpStateR = 0.0f;
     bool wasActive = false;
 
     int divIndex = 1;
+    int modeIndex = 0; // 0: SMOOTH, 1: BRIGHT, 2: DARK
     float lengthVal = 1.0f;
     float fade = 0.25f;
     float pitchSemis = 0.0f;

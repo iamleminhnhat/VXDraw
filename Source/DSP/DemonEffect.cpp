@@ -1,4 +1,3 @@
-// DemonEffect.cpp
 #include "DemonEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -46,19 +45,22 @@ void DemonEffect::processSample (float& left, float& right, bool active)
     bufR[static_cast<size_t> (writePos)] = inR;
 
     const double twoPi = 6.283185307179586;
+    const int mode = std::clamp (modeIndex, 0, 2);
 
-    // Rhythmic division & Build điều khiển độ sâu quét formant/ring mượt (không gây nổ gain)
     const double divModScale = (divIndex == 0) ? 0.65
                              : (divIndex == 1) ? 1.00
                              : (divIndex == 2) ? 1.45
                              : (divIndex == 3) ? 2.00 : 1.75;
-    const double buildSweep = (divIndex == 4)
+    const double buildSweep = (divIndex == 4 || mode == 2)
         ? 0.5 + 0.5 * std::sin (twoPi * modPhase)
         : 0.0;
 
-    const double effectiveFormant = std::clamp (static_cast<double> (formantSemis) + buildSweep * 2.5, -12.0, 12.0);
+    const double modeShiftOffset = (mode == 2) ? -3.0 : (mode == 1 ? -1.0 : 0.0);
+    const double effectiveFormant = std::clamp (
+        static_cast<double> (formantSemis) + modeShiftOffset + buildSweep * (mode == 2 ? 3.0 : 1.5),
+        -12.0, 12.0);
     const double ratio = std::pow (2.0, effectiveFormant / 12.0);
-    const double grainPeriodSec = 0.045;
+    const double grainPeriodSec = (mode == 2) ? 0.060 : 0.045;
     const double grainSamples = std::max (64.0, sr * grainPeriodSec);
     const double rate = (1.0 - ratio) / grainSamples;
 
@@ -79,8 +81,8 @@ void DemonEffect::processSample (float& left, float& right, bool active)
     float pL = (readTap (phaseA, bufL) * wA + readTap (phaseB, bufL) * wB) / wSum;
     float pR = (readTap (phaseA, bufR) * wA + readTap (phaseB, bufR) * wB) / wSum;
 
-    // Formant tilt filter mượt để giảm rít khi kéo Formant
-    const float formantCoeff = std::clamp (0.18f + (static_cast<float> (effectiveFormant) + 12.0f) * 0.024f, 0.08f, 0.76f);
+    const float formantBase = (mode == 2) ? 0.12f : (mode == 1 ? 0.22f : 0.18f);
+    const float formantCoeff = std::clamp (formantBase + (static_cast<float> (effectiveFormant) + 12.0f) * 0.022f, 0.06f, 0.76f);
     formantStateL += formantCoeff * (pL - formantStateL);
     formantStateR += formantCoeff * (pR - formantStateR);
     pL = formantStateL;
@@ -89,12 +91,12 @@ void DemonEffect::processSample (float& left, float& right, bool active)
     lowStateL += 0.08f * (inL - lowStateL);
     lowStateR += 0.08f * (inR - lowStateR);
 
-    const float drive = 1.0f + growl * 3.0f;
+    const float growlBoost = (mode == 2) ? 1.35f : (mode == 1 ? 0.75f : 1.0f);
+    const float drive = 1.0f + growl * 3.0f * growlBoost;
     const float norm = std::max (1e-4f, std::tanh (drive));
     pL = std::tanh ((pL + lowStateL * growl * 0.4f) * drive) / norm;
     pR = std::tanh ((pR + lowStateR * growl * 0.4f) * drive) / norm;
 
-    // Sub sạch hơn: chia tần số theo zero-crossing nhưng lọc low-pass 1-pole + bám envelope vocal
     const float mono = 0.5f * (inL + inR);
     const float absMono = std::abs (mono);
     const float envCoeff = (absMono > envFollower) ? 0.05f : 0.004f;
@@ -105,10 +107,10 @@ void DemonEffect::processSample (float& left, float& right, bool active)
         subState = -subState;
     lastSign = sign;
 
-    const float subLpCoeff = 0.022f;
+    const float subLpCoeff = (mode == 2) ? 0.014f : 0.022f;
     subLpState += subLpCoeff * (subState - subLpState);
 
-    const double ringHz = std::clamp (24.0 * divModScale, 12.0, 96.0);
+    const double ringHz = std::clamp ((mode == 2 ? 18.0 : 24.0) * divModScale, 10.0, 96.0);
     modPhase += ringHz / sr;
     if (modPhase >= 1.0) modPhase -= 1.0;
 
@@ -126,7 +128,20 @@ void DemonEffect::processSample (float& left, float& right, bool active)
     if (! active || bypassed)
         return;
 
-    const float subSig = std::tanh (subLpState * 1.4f) * envFollower * sub * 0.65f;
-    left  = std::clamp ((pL + subSig) * ring * levelGain, -2.0f, 2.0f);
-    right = std::clamp ((pR + subSig) * ring * levelGain, -2.0f, 2.0f);
+    const float subScale = (mode == 2) ? 0.90f : (mode == 1 ? 0.45f : 0.65f);
+    const float subSig = std::tanh (subLpState * 1.4f) * envFollower * sub * subScale;
+
+    float wetL = std::clamp ((pL + subSig) * ring * levelGain, -2.0f, 2.0f);
+    float wetR = std::clamp ((pR + subSig) * ring * levelGain, -2.0f, 2.0f);
+
+    if (mode == 1) // LAYER: trộn thêm vocal gốc để giữ độ rõ chữ
+    {
+        left  = std::clamp (inL * 0.55f + wetL * 0.75f, -2.0f, 2.0f);
+        right = std::clamp (inR * 0.55f + wetR * 0.75f, -2.0f, 2.0f);
+    }
+    else
+    {
+        left  = wetL;
+        right = wetR;
+    }
 }
