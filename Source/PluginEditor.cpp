@@ -124,8 +124,6 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     addAndMakeVisible (canvas);
     addAndMakeVisible (effectInspector);
 
-    // Tách hoàn toàn LEVEL (dB của effect) khỏi MIX (card/region).
-    // Không bao giờ ghi đè RegionStore::setEffectMix hoặc card.mix từ snap.bottomValues[2].
     effectInspector.onEffectChanged = [this] (vxdraw::EffectType fx,
                                               const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
     {
@@ -430,14 +428,19 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (11.0f).withStyle ("Bold"));
         g.drawText (card.label, card.bounds.getX() + 10, card.bounds.getY() + 10, 86, 16, juce::Justification::centredLeft);
 
-        g.setColour (card.accent.withAlpha (hasVocal && ! bypassed ? 1.0f : 0.35f));
-        g.fillEllipse (static_cast<float> (card.bounds.getRight() - 22), static_cast<float> (card.bounds.getY() + 12), 10.0f, 10.0f);
+        const auto dotFloat = card.bypassDotBounds.toFloat();
+        const juce::Colour dotColour = ! hasVocal ? juce::Colour (0xFF4B5563)
+                                     : (bypassed ? juce::Colour (0xFFFF5252) : juce::Colour (0xFF4ADE80));
+        g.setColour (dotColour.withAlpha (0.25f));
+        g.fillEllipse (dotFloat.expanded (2.5f));
+        g.setColour (dotColour);
+        g.fillEllipse (dotFloat);
 
         g.setColour (bypassed ? juce::Colour (0xFFFF7B88) : juce::Colour (0xFF8C929A));
         g.setFont (juce::FontOptions (9.0f));
         const juce::String statusText = ! hasVocal ? "DISABLED"
                                      : (bypassed ? "BYPASSED"
-                                     : (count == 0 ? "OFF" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS"))));
+                                     : (count == 0 ? "ON" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS"))));
         g.drawText (statusText, card.bounds.getX() + 10, card.bounds.getY() + 25, 86, 14, juce::Justification::centredLeft);
 
         drawMiniArcDial (g, card.mixKnobBounds.toFloat(), hasVocal ? card.mix : 0.0f,
@@ -492,6 +495,7 @@ void VXDrawAudioProcessorEditor::resized()
     {
         auto b = juce::Rectangle<int> (cardsArea.getX() + i * (cardW + gap), cardsArea.getY(), cardW, cardsH);
         effectCards[static_cast<size_t> (i)].bounds = b;
+        effectCards[static_cast<size_t> (i)].bypassDotBounds = { b.getRight() - 24, b.getY() + 10, 14, 14 };
         effectCards[static_cast<size_t> (i)].mixKnobBounds = b.withTrimmedTop (42).reduced (6, 4);
     }
     cardScrollRightRect = { cardsArea.getRight() - 28, cardsArea.getCentreY() - 16, 24, 32 };
@@ -520,6 +524,14 @@ void VXDrawAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
     for (int i = 0; i < static_cast<int> (effectCards.size()); ++i)
     {
         auto& c = effectCards[static_cast<size_t> (i)];
+        if (c.bypassDotBounds.expanded (4).contains (p))
+        {
+            const auto fx = toInspectorEffect (c.type);
+            const bool nextBypass = ! audioProcessor.getEffectInspectorState (fx).bypassed;
+            effectInspector.setEffectBypassed (fx, nextBypass);
+            selectEffect (fx);
+            return;
+        }
         if (c.mixKnobBounds.contains (p))
         {
             dragTarget = DragTarget::CardMix; dragCardIndex = i; dragStartY = p.y; dragStartVal = c.mix;

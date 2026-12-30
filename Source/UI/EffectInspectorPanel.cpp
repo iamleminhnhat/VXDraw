@@ -13,8 +13,8 @@ const juce::Colour kBtnSurface    { 0xff1e2024 };
 const juce::Colour kBtnBorder     { 0xff2b2e34 };
 const juce::Colour kGoldTint      { 0xff3b3520 };
 const juce::Colour kGoldText      { 0xffe5c85c };
-const juce::Colour kBypassTint    { 0xff3a1f24 };
-const juce::Colour kBypassText    { 0xffff7b88 };
+const juce::Colour kWetTint       { 0xff1b3342 };
+const juce::Colour kWetText       { 0xff67c7ff };
 const juce::Colour kCoralArc      { 0xffff5a36 };
 const juce::Colour kTrackArc      { 0xff282a30 };
 const juce::Colour kTextMain      { 0xfff3f4f6 };
@@ -38,11 +38,11 @@ double divButtonToPrimaryValue (int divBtnIndex) noexcept
 {
     switch (divBtnIndex)
     {
-        case 0:  return 2.0; // 1/4
-        case 1:  return 3.0; // 1/8
-        case 2:  return 4.0; // 1/16
-        case 3:  return 5.0; // 1/32
-        default: return 1.0; // BUILD / fallback
+        case 0:  return 2.0;
+        case 1:  return 3.0;
+        case 2:  return 4.0;
+        case 3:  return 5.0;
+        default: return 1.0;
     }
 }
 
@@ -274,6 +274,7 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
 
     addAndMakeVisible (wetSoloBtn);
     wetSoloBtn.setClickingTogglesState (true);
+    wetSoloBtn.setTooltip ("Wet-only monitoring mode (distinct from Bypass)");
     wetSoloBtn.onClick = [this]
     {
         const bool enabled = wetSoloBtn.getToggleState();
@@ -285,24 +286,8 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
             if (auto* param = apvts->getParameter (profile.wetSoloParamId))
                 param->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
 
-        stylePillButton (wetSoloBtn, enabled, false);
-        notifyEffectChanged();
-    };
-
-    addAndMakeVisible (bypassBtn);
-    bypassBtn.setClickingTogglesState (true);
-    bypassBtn.onClick = [this]
-    {
-        const bool bypassed = bypassBtn.getToggleState();
-        effectStates[static_cast<size_t> (activeEffect)].bypassed = bypassed;
-
-        const auto& profile = profiles[static_cast<size_t> (activeEffect)];
-        if (apvts != nullptr)
-            if (auto* param = apvts->getParameter (profile.bypassParamId))
-                param->setValueNotifyingHost (bypassed ? 1.0f : 0.0f);
-
-        bypassBtn.setColour (juce::TextButton::buttonColourId, bypassed ? kBypassTint : kBtnSurface);
-        bypassBtn.setColour (juce::TextButton::textColourOffId, bypassed ? kBypassText : kTextMain);
+        wetSoloBtn.setColour (juce::TextButton::buttonColourId, enabled ? kWetTint : kBtnSurface);
+        wetSoloBtn.setColour (juce::TextButton::textColourOffId, enabled ? kWetText : kTextMain);
         notifyEffectChanged();
     };
 
@@ -526,6 +511,27 @@ void EffectInspectorPanel::notifyEffectChanged()
         onEffectChanged (activeEffect, effectStates[static_cast<size_t> (activeEffect)]);
 }
 
+void EffectInspectorPanel::setEffectBypassed (EffectType effect, bool bypassed)
+{
+    const auto idx = static_cast<size_t> (effect);
+    if (idx >= effectStates.size())
+        return;
+
+    effectStates[idx].bypassed = bypassed;
+
+    const auto& profile = profiles[idx];
+    if (apvts != nullptr)
+        if (auto* param = apvts->getParameter (profile.bypassParamId))
+            param->setValueNotifyingHost (bypassed ? 1.0f : 0.0f);
+
+    if (effect == activeEffect)
+        notifyEffectChanged();
+    else if (onEffectChanged)
+        onEffectChanged (effect, effectStates[idx]);
+
+    repaint();
+}
+
 const EffectInspectorPanel::EffectStateSnapshot& EffectInspectorPanel::getEffectState (EffectType effect) const noexcept
 {
     return effectStates[static_cast<size_t> (effect)];
@@ -554,7 +560,6 @@ void EffectInspectorPanel::switchTab (TopTab tab)
     const bool isMore = (currentTab == TopTab::More);
 
     wetSoloBtn.setVisible (isEdit);
-    bypassBtn.setVisible (isEdit);
     for (auto& b : divButtons) b.setVisible (isEdit);
     primaryKnob.setVisible (isEdit);
     minusBtn.setVisible (isEdit);
@@ -593,22 +598,17 @@ void EffectInspectorPanel::syncFromState()
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
     auto& state = effectStates[static_cast<size_t> (activeEffect)];
 
-    bool solo = state.wetSolo;
+    const auto procSnap = processor.getEffectInspectorState (activeEffect);
+    state.bypassed = procSnap.bypassed;
+
+    bool solo = processor.getWetSolo();
     if (apvts != nullptr)
         if (auto* param = apvts->getParameter (profile.wetSoloParamId))
             solo = param->getValue() >= 0.5f;
     state.wetSolo = solo;
     wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
-    stylePillButton (wetSoloBtn, solo, false);
-
-    bool bypassed = state.bypassed;
-    if (apvts != nullptr)
-        if (auto* param = apvts->getParameter (profile.bypassParamId))
-            bypassed = param->getValue() >= 0.5f;
-    state.bypassed = bypassed;
-    bypassBtn.setToggleState (bypassed, juce::dontSendNotification);
-    bypassBtn.setColour (juce::TextButton::buttonColourId, bypassed ? kBypassTint : kBtnSurface);
-    bypassBtn.setColour (juce::TextButton::textColourOffId, bypassed ? kBypassText : kTextMain);
+    wetSoloBtn.setColour (juce::TextButton::buttonColourId, solo ? kWetTint : kBtnSurface);
+    wetSoloBtn.setColour (juce::TextButton::textColourOffId, solo ? kWetText : kTextMain);
 
     selectedDivIndex = juce::jlimit (0, 4, state.divIndex);
     if (apvts != nullptr)
@@ -715,9 +715,16 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
     if (currentTab == TopTab::Edit)
     {
         const auto& profile = profiles[static_cast<size_t> (activeEffect)];
+        const bool bypassed = effectStates[static_cast<size_t> (activeEffect)].bypassed;
+
         g.setColour (kTextMain);
         g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
-        g.drawText (profile.title, 20, 74, 140, 32, juce::Justification::centredLeft);
+        g.drawText (profile.title, 20, 74, 150, 32, juce::Justification::centredLeft);
+
+        g.setColour (bypassed ? juce::Colour (0xffff7b88) : juce::Colour (0xff4ade80));
+        g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
+        g.drawText (bypassed ? "BYPASSED (TILE DOT)" : "ACTIVE",
+                    20, 102, 160, 16, juce::Justification::centredLeft);
     }
 
     if (! isEnabled())
@@ -760,9 +767,7 @@ void EffectInspectorPanel::resized()
     }
 
     auto headerRow = area.removeFromTop (36);
-    bypassBtn.setBounds  (headerRow.removeFromRight (84));
-    headerRow.removeFromRight (6);
-    wetSoloBtn.setBounds (headerRow.removeFromRight (96));
+    wetSoloBtn.setBounds (headerRow.removeFromRight (118));
 
     area.removeFromTop (12);
 

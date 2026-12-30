@@ -8,6 +8,14 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    for (size_t i = 0; i < atomicInspectorStates.size(); ++i)
+    {
+        vxdraw::EffectInspectorPanel::EffectStateSnapshot def {};
+        def.divIndex = 1;
+        def.bottomValues[2] = 0.0;
+        def.bypassed = false;
+        loadSnapshotIntoAtomics (i, def);
+    }
 }
 
 VXDrawAudioProcessor::~VXDrawAudioProcessor() {}
@@ -25,6 +33,39 @@ vxdraw::EffectType VXDrawAudioProcessor::toInspectorType (EffectType type) noexc
         case EffectType::Doubler: return vxdraw::EffectType::Doubler;
         default:                  return vxdraw::EffectType::Phone;
     }
+}
+
+void VXDrawAudioProcessor::loadSnapshotIntoAtomics (
+    size_t idx,
+    const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap) noexcept
+{
+    if (idx >= atomicInspectorStates.size())
+        return;
+
+    auto& dst = atomicInspectorStates[idx];
+    dst.divIndex.store (snap.divIndex, std::memory_order_release);
+    dst.primaryValue.store (snap.primaryValue, std::memory_order_release);
+    dst.bottomValues[0].store (snap.bottomValues[0], std::memory_order_release);
+    dst.bottomValues[1].store (snap.bottomValues[1], std::memory_order_release);
+    dst.bottomValues[2].store (snap.bottomValues[2], std::memory_order_release);
+    dst.bypassed.store (snap.bypassed, std::memory_order_release);
+}
+
+vxdraw::EffectInspectorPanel::EffectStateSnapshot
+VXDrawAudioProcessor::readSnapshotFromAtomics (size_t idx) const noexcept
+{
+    vxdraw::EffectInspectorPanel::EffectStateSnapshot out {};
+    if (idx >= atomicInspectorStates.size())
+        return out;
+
+    const auto& src = atomicInspectorStates[idx];
+    out.divIndex = src.divIndex.load (std::memory_order_acquire);
+    out.primaryValue = src.primaryValue.load (std::memory_order_acquire);
+    out.bottomValues[0] = src.bottomValues[0].load (std::memory_order_acquire);
+    out.bottomValues[1] = src.bottomValues[1].load (std::memory_order_acquire);
+    out.bottomValues[2] = src.bottomValues[2].load (std::memory_order_acquire);
+    out.bypassed = src.bypassed.load (std::memory_order_acquire);
+    return out;
 }
 
 float VXDrawAudioProcessor::getActiveLoopBeats() const
@@ -104,9 +145,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return;
     }
 
-    const float loopBeats = getActiveLoopBeats();
+    const float loopBeats = std::max (1.0f, getActiveLoopBeats());
     double bpm = currentBpm.load (std::memory_order_acquire);
-    double beatPos = static_cast<double> (currentPlayheadBeat.load (std::memory_order_acquire));
+    if (! std::isfinite (bpm) || bpm < 1.0)
+        bpm = 120.0;
+
+    float storedBeat = currentPlayheadBeat.load (std::memory_order_acquire);
+    double beatPos = std::isfinite (storedBeat) ? std::max (0.0, static_cast<double> (storedBeat)) : 0.0;
 
     if (auto* ph = getPlayHead())
     {
@@ -114,12 +159,20 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             if (pos->getBpm().hasValue())
             {
-                bpm = std::max (1.0, *pos->getBpm());
-                currentBpm.store (bpm, std::memory_order_release);
+                const double hostBpm = *pos->getBpm();
+                if (std::isfinite (hostBpm) && hostBpm >= 1.0)
+                {
+                    bpm = hostBpm;
+                    currentBpm.store (bpm, std::memory_order_release);
+                }
             }
 
             if (pos->getPpqPosition().hasValue())
-                beatPos = std::fmod (std::max (0.0, *pos->getPpqPosition()), static_cast<double> (loopBeats));
+            {
+                const double ppq = *pos->getPpqPosition();
+                if (std::isfinite (ppq))
+                    beatPos = std::fmod (std::max (0.0, ppq), static_cast<double> (loopBeats));
+            }
         }
     }
 
@@ -134,14 +187,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     const bool unlocked = vocalBuffer.canUseEffects();
     const bool soloWet  = isWetSolo.load (std::memory_order_acquire);
+    const float rawOutDb = outputGainDb.load (std::memory_order_acquire);
     const float outGain = juce::Decibels::decibelsToGain (
-        std::clamp (outputGainDb.load (std::memory_order_acquire), -24.0f, 12.0f));
+        std::clamp (std::isfinite (rawOutDb) ? rawOutDb : 0.0f, -24.0f, 12.0f));
 
     std::array<vxdraw::EffectInspectorPanel::EffectStateSnapshot, 7> snapCopy {};
-    {
-        const juce::ScopedLock sl (inspectorStateLock);
-        snapCopy = inspectorStates;
-    }
+    for (size_t idx = 0; idx < snapCopy.size(); ++idx)
+        snapCopy[idx] = readSnapshotFromAtomics (idx);
 
     const auto sPhone   = snapCopy[static_cast<size_t> (vxdraw::EffectType::Phone)];
     const auto sStutter = snapCopy[static_cast<size_t> (vxdraw::EffectType::Stutter)];
@@ -164,8 +216,8 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         const float curBeat = static_cast<float> (
             std::fmod (beatPos + i * beatsPerSample, static_cast<double> (loopBeats)));
 
-        const float dryL = left[i];
-        const float dryR = right[i];
+        const float dryL = std::isfinite (left[i])  ? left[i]  : 0.0f;
+        const float dryR = std::isfinite (right[i]) ? right[i] : 0.0f;
 
         float outL = dryL;
         float outR = dryR;
@@ -253,6 +305,22 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("wetSolo", getWetSolo(), nullptr);
     state.setProperty ("outputGainDb", getOutputGainDb(), nullptr);
 
+    juce::ValueTree inspectorTree ("InspectorStates");
+    for (size_t i = 0; i < atomicInspectorStates.size(); ++i)
+    {
+        const auto s = readSnapshotFromAtomics (i);
+        juce::ValueTree node ("Effect");
+        node.setProperty ("index", static_cast<int> (i), nullptr);
+        node.setProperty ("divIndex", s.divIndex, nullptr);
+        node.setProperty ("primaryValue", s.primaryValue, nullptr);
+        node.setProperty ("bottom0", s.bottomValues[0], nullptr);
+        node.setProperty ("bottom1", s.bottomValues[1], nullptr);
+        node.setProperty ("bottom2", s.bottomValues[2], nullptr);
+        node.setProperty ("bypassed", s.bypassed, nullptr);
+        inspectorTree.addChild (node, -1, nullptr);
+    }
+    state.addChild (inspectorTree, -1, nullptr);
+
     juce::ValueTree regionsTree ("Regions");
     const auto& allRegions = regionStore.getAll();
     for (int i = 0; i < RegionStore::kMaxRegions; ++i)
@@ -296,6 +364,27 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
         setWetSolo (static_cast<bool> (state.getProperty ("wetSolo", false)));
         setOutputGainDb (static_cast<float> (state.getProperty ("outputGainDb", 0.0)));
 
+        const auto inspectorTree = state.getChildWithName ("InspectorStates");
+        if (inspectorTree.isValid())
+        {
+            for (int i = 0; i < inspectorTree.getNumChildren(); ++i)
+            {
+                const auto node = inspectorTree.getChild (i);
+                const int idx = static_cast<int> (node.getProperty ("index", -1));
+                if (idx < 0 || idx >= static_cast<int> (atomicInspectorStates.size()))
+                    continue;
+
+                vxdraw::EffectInspectorPanel::EffectStateSnapshot snap {};
+                snap.divIndex = static_cast<int> (node.getProperty ("divIndex", 1));
+                snap.primaryValue = static_cast<double> (node.getProperty ("primaryValue", 0.0));
+                snap.bottomValues[0] = static_cast<double> (node.getProperty ("bottom0", 0.0));
+                snap.bottomValues[1] = static_cast<double> (node.getProperty ("bottom1", 0.0));
+                snap.bottomValues[2] = static_cast<double> (node.getProperty ("bottom2", 0.0));
+                snap.bypassed = static_cast<bool> (node.getProperty ("bypassed", false));
+                loadSnapshotIntoAtomics (static_cast<size_t> (idx), snap);
+            }
+        }
+
         regionStore.clear();
         const auto regionsTree = state.getChildWithName ("Regions");
         if (regionsTree.isValid())
@@ -335,19 +424,18 @@ void VXDrawAudioProcessor::setEffectInspectorState (
     const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap)
 {
     const auto idx = static_cast<size_t> (fx);
-    if (idx >= inspectorStates.size())
+    if (idx >= atomicInspectorStates.size())
         return;
 
-    const juce::ScopedLock sl (inspectorStateLock);
-    inspectorStates[idx] = snap;
+    loadSnapshotIntoAtomics (idx, snap);
 }
 
 vxdraw::EffectInspectorPanel::EffectStateSnapshot VXDrawAudioProcessor::getEffectInspectorState (
     vxdraw::EffectType fx) const noexcept
 {
     const auto idx = static_cast<size_t> (fx);
-    const juce::ScopedLock sl (inspectorStateLock);
-    if (idx >= inspectorStates.size())
+    if (idx >= atomicInspectorStates.size())
         return {};
-    return inspectorStates[idx];
+
+    return readSnapshotFromAtomics (idx);
 }

@@ -25,4 +25,5 @@ private:
     float subState = 1.0f, lastSign = 1.0f;
     double modPhase = 0.0;
     float lowStateL = 0.0f, lowStateR = 0.0f;
+    float formantStateL = 0.0f, formantStateR = 0.0f;
 };

@@ -65,8 +65,22 @@ public:
     float getOutputGainDb() const { return outputGainDb.load (std::memory_order_acquire); }
 
 private:
+    struct AtomicEffectSnapshot
+    {
+        std::atomic<int> divIndex { 1 };
+        std::atomic<double> primaryValue { 0.0 };
+        std::array<std::atomic<double>, 3> bottomValues {
+            std::atomic<double> { 0.0 },
+            std::atomic<double> { 0.0 },
+            std::atomic<double> { 0.0 }
+        };
+        std::atomic<bool> bypassed { false };
+    };
+
     static void sanitizeBuffer (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept;
     static vxdraw::EffectType toInspectorType (EffectType type) noexcept;
+    void loadSnapshotIntoAtomics (size_t idx, const vxdraw::EffectInspectorPanel::EffectStateSnapshot& snap) noexcept;
+    vxdraw::EffectInspectorPanel::EffectStateSnapshot readSnapshotFromAtomics (size_t idx) const noexcept;
 
     RegionStore regionStore;
     VocalBuffer vocalBuffer;
@@ -77,8 +91,7 @@ private:
     std::atomic<bool> isWetSolo { false };
     std::atomic<float> outputGainDb { 0.0f };
 
-    mutable juce::CriticalSection inspectorStateLock;
-    std::array<vxdraw::EffectInspectorPanel::EffectStateSnapshot, 7> inspectorStates {};
+    std::array<AtomicEffectSnapshot, 7> atomicInspectorStates {};
 
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;

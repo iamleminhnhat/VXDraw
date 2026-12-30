@@ -16,10 +16,12 @@ void ThrowEffect::setParameters (int divIdx, double lengthV, double repeatsPct,
                                  double riseDb, double levelDb, bool isBypassed) noexcept
 {
     divIndex  = std::clamp (divIdx, 0, 4);
-    lengthVal = static_cast<float> (lengthV);
-    feedback  = std::clamp (static_cast<float> (repeatsPct) * 0.01f * 0.90f, 0.0f, 0.90f);
-    riseGain  = std::pow (10.0f, std::clamp (static_cast<float> (riseDb) * 0.25f, -6.0f, 6.0f) / 20.0f);
-    levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
+    lengthVal = static_cast<float> (std::clamp (lengthV, 0.0, 4.0));
+    feedback  = std::clamp (static_cast<float> (repeatsPct) * 0.01f * 0.85f, 0.0f, 0.85f);
+    const double riseClamped = std::clamp (riseDb, -12.0, 12.0) * 0.25;
+    riseGain  = static_cast<float> (std::pow (10.0, std::clamp (riseClamped, -3.0, 3.0) * 0.05));
+    const double db = std::clamp (levelDb, -24.0, 12.0);
+    levelGain = static_cast<float> (std::pow (10.0, db * 0.05));
     bypassed  = isBypassed;
 }
 
@@ -28,28 +30,32 @@ void ThrowEffect::processSample (float dryL, float dryR, float& outL, float& out
     if (bufL.empty())
         return;
 
-    const double safeBpm = bpm > 1.0 ? bpm : 120.0;
+    const float inL = std::isfinite (dryL) ? dryL : 0.0f;
+    const float inR = std::isfinite (dryR) ? dryR : 0.0f;
+
+    const double safeBpm = (bpm > 1.0 && std::isfinite (bpm)) ? bpm : 120.0;
     const double beats = (divIndex == 0) ? 1.0
                        : (divIndex == 1) ? 0.5
                        : (divIndex == 2) ? 0.25
                        : (divIndex == 3) ? 0.125
-                       : std::clamp (1.0 - lengthVal * 0.15, 0.125, 2.0);
+                       : std::clamp (1.5 - static_cast<double> (lengthVal) * 0.3, 0.125, 2.0);
 
     const int delaySamples = std::clamp (static_cast<int> ((60.0 / safeBpm) * beats * sr), 64, size - 1);
     const int readPos = (writePos - delaySamples + size) % size;
     const float delL = bufL[static_cast<size_t> (readPos)];
     const float delR = bufR[static_cast<size_t> (readPos)];
 
-    const float send = (active && ! bypassed) ? 0.85f : 0.0f;
-    const float fb   = bypassed ? 0.0f : (feedback * riseGain);
+    const float send = (active && ! bypassed) ? 0.80f : 0.0f;
+    // Khóa feedback <= 0.92 và dùng tanh để tránh tích lũy nổ gain khi loop DAW
+    const float fb   = bypassed ? 0.0f : std::min (0.92f, feedback * riseGain);
 
-    bufL[static_cast<size_t> (writePos)] = std::clamp (dryL * send + delL * fb, -2.0f, 2.0f);
-    bufR[static_cast<size_t> (writePos)] = std::clamp (dryR * send + delR * fb, -2.0f, 2.0f);
+    bufL[static_cast<size_t> (writePos)] = std::tanh (inL * send + delL * fb);
+    bufR[static_cast<size_t> (writePos)] = std::tanh (inR * send + delR * fb);
     writePos = (writePos + 1) % size;
 
     if (active && ! bypassed)
     {
-        outL += delL * 0.7f * levelGain;
-        outR += delR * 0.7f * levelGain;
+        outL += delL * 0.70f * levelGain;
+        outR += delR * 0.70f * levelGain;
     }
 }

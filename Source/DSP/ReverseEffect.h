@@ -15,6 +15,7 @@ private:
     double sr = 44100.0;
     std::vector<float> bufL, bufR;
     int size = 1, writePos = 0, chunkLen = 1;
+    int captureAnchorPos = 0;
     double readPos = 0.0;
     bool wasActive = false;
 

@@ -21,13 +21,17 @@ void TapeEffect::setParameters (int divIdx, double satNorm, double flutterPct,
     satDrive   = 1.0f + std::clamp (static_cast<float> (satNorm), 0.0f, 1.0f) * 2.5f;
     flutterAmt = std::clamp (static_cast<float> (flutterPct) * 0.01f, 0.0f, 1.0f);
     ageAmt     = std::clamp (static_cast<float> (agePct) * 0.01f, 0.0f, 1.0f);
-    levelGain  = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
+    const double db = std::clamp (levelDb, -24.0, 12.0);
+    levelGain  = static_cast<float> (std::pow (10.0, db * 0.05));
     bypassed   = isBypassed;
 }
 
 void TapeEffect::processSample (float& left, float& right, bool active, double bpm)
 {
-    const double safeBpm = (bpm > 1.0) ? bpm : 120.0;
+    const float inL = std::isfinite (left)  ? left  : 0.0f;
+    const float inR = std::isfinite (right) ? right : 0.0f;
+
+    const double safeBpm = (bpm > 1.0 && std::isfinite (bpm)) ? bpm : 120.0;
     const double divMult = (divIndex == 0) ? 0.5
                          : (divIndex == 1) ? 1.0
                          : (divIndex == 2) ? 2.0
@@ -62,20 +66,20 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
     const float wetL = std::tanh (readInterp (delayL) * satDrive);
     const float wetR = std::tanh (readInterp (delayR) * satDrive);
 
-    delayL[writePos] = std::tanh (left + wetL * 0.25f);
-    delayR[writePos] = std::tanh (right + wetR * 0.25f);
+    const float fbAmt = (active && ! bypassed) ? 0.25f : 0.0f;
+    delayL[writePos] = std::tanh (inL + wetL * fbAmt);
+    delayR[writePos] = std::tanh (inR + wetR * fbAmt);
     writePos = (writePos + 1) % delayL.size();
 
     if (! active || bypassed)
         return;
 
-    const float satL = std::tanh (left * satDrive);
-    const float satR = std::tanh (right * satDrive);
+    const float satL = std::tanh (inL * satDrive);
+    const float satR = std::tanh (inR * satDrive);
 
     float outL = satL * 0.65f + wetL * 0.35f;
     float outR = satR * 0.65f + wetR * 0.35f;
 
-    // Age: low-pass tilt + hiss nhẹ
     const float lpAlpha = 0.85f - ageAmt * 0.62f;
     ageStateL += lpAlpha * (outL - ageStateL);
     ageStateR += lpAlpha * (outR - ageStateR);
@@ -83,6 +87,6 @@ void TapeEffect::processSample (float& left, float& right, bool active, double b
     rng = rng * 1664525u + 1013904223u;
     const float hiss = ((static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f) * (ageAmt * 0.008f);
 
-    left  = (ageStateL + hiss) * levelGain;
-    right = (ageStateR - hiss * 0.7f) * levelGain;
+    left  = std::clamp ((ageStateL + hiss) * levelGain, -2.0f, 2.0f);
+    right = std::clamp ((ageStateR - hiss * 0.7f) * levelGain, -2.0f, 2.0f);
 }

@@ -103,6 +103,7 @@ public:
     void setActiveEffect (EffectType effect);
     EffectType getActiveEffect() const noexcept { return activeEffect; }
     void switchTab (TopTab tab);
+    void setEffectBypassed (EffectType effect, bool bypassed);
 
     const EffectStateSnapshot& getEffectState (EffectType effect) const noexcept;
     std::function<void (EffectType, const EffectStateSnapshot&)> onEffectChanged;
@@ -148,7 +149,6 @@ private:
     juce::TextButton moreTabBtn    { "MORE" };
 
     juce::TextButton wetSoloBtn { "WET SOLO" };
-    juce::TextButton bypassBtn  { "BYPASS" };
 
     std::array<juce::TextButton, 5> divButtons;
     ArcKnobComponent primaryKnob;

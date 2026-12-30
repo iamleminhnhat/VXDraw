@@ -33,6 +33,7 @@ private:
         float mix = 0.0f;
         bool activeCard = false;
         juce::Rectangle<int> bounds;
+        juce::Rectangle<int> bypassDotBounds;
         juce::Rectangle<int> mixKnobBounds;
     };
 

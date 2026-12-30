@@ -18,34 +18,43 @@ void DoublerEffect::setParameters (int divIdx, double widthPct, double detuneCt,
     divIndex    = std::clamp (divIdx, 0, 4);
     width       = std::clamp (static_cast<float> (widthPct) * 0.01f, 0.0f, 1.5f);
     detuneCents = std::clamp (static_cast<float> (detuneCt), 0.0f, 50.0f);
-    delayMs     = std::clamp (static_cast<float> (delayM), 2.0f, 80.0f);
+    delayMs     = std::clamp (static_cast<float> (delayM), 2.0f, 140.0f);
     levelGain   = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
     bypassed    = isBypassed;
 }
 
 void DoublerEffect::processSample (float& left, float& right, bool active)
 {
-    const float inL = left;
-    const float inR = right;
+    const float inL = std::isfinite (left)  ? left  : 0.0f;
+    const float inR = std::isfinite (right) ? right : 0.0f;
 
     bufL[writePos] = inL;
     bufR[writePos] = inR;
 
     const double twoPi = 6.283185307179586;
-    const double modHz = 0.35 + (detuneCents / 50.0) * 2.2;
+    const double divScale = (divIndex == 0) ? 0.75
+                          : (divIndex == 1) ? 1.0
+                          : (divIndex == 2) ? 1.25
+                          : (divIndex == 3) ? 1.5 : 1.1;
+    const double modHz = (0.35 + (detuneCents / 50.0) * 2.2) * divScale;
     lfoPhase += modHz / sr;
     if (lfoPhase >= 1.0) lfoPhase -= 1.0;
 
     const float mod = static_cast<float> (std::sin (twoPi * lfoPhase));
-    const double baseDelay = delayMs * 0.001 * sr;
-    const double depth = (detuneCents / 50.0) * 0.004 * sr;
+    const double maxSamples = static_cast<double> (bufL.size() - 4);
+    const double baseDelay = std::clamp (delayMs * 0.001 * sr, 1.0, maxSamples);
+    const double depth = (detuneCents / 50.0) * 0.003 * sr;
 
     auto readFrac = [&] (const std::array<float, 8192>& buf, double d) -> float
     {
-        const double clamped = std::clamp (d, 1.0, static_cast<double> (buf.size() - 3));
-        const std::size_t i0 = (writePos + buf.size() - static_cast<std::size_t> (clamped)) % buf.size();
-        const std::size_t i1 = (i0 + 1) % buf.size();
-        const float frac = static_cast<float> (clamped - std::floor (clamped));
+        const double clamped = std::clamp (d, 1.0, maxSamples);
+        const double pos = static_cast<double> (writePos) - clamped;
+        const std::size_t n = buf.size();
+        double wrapped = std::fmod (pos, static_cast<double> (n));
+        if (wrapped < 0.0) wrapped += static_cast<double> (n);
+        const std::size_t i0 = static_cast<std::size_t> (wrapped) % n;
+        const std::size_t i1 = (i0 + 1) % n;
+        const float frac = static_cast<float> (wrapped - std::floor (wrapped));
         return buf[i0] * (1.0f - frac) + buf[i1] * frac;
     };
 
@@ -57,12 +66,12 @@ void DoublerEffect::processSample (float& left, float& right, bool active)
     if (! active || bypassed)
         return;
 
-    const float mixL = inL * 0.65f + tapR * 0.45f;
-    const float mixR = inR * 0.65f + tapL * 0.45f;
+    const float mixL = inL * 0.60f + tapR * 0.50f;
+    const float mixR = inR * 0.60f + tapL * 0.50f;
 
     const float mid  = 0.5f * (mixL + mixR);
     const float side = 0.5f * (mixL - mixR) * (0.4f + width);
 
-    left  = (mid + side) * levelGain;
-    right = (mid - side) * levelGain;
+    left  = std::clamp ((mid + side) * levelGain, -2.0f, 2.0f);
+    right = std::clamp ((mid - side) * levelGain, -2.0f, 2.0f);
 }

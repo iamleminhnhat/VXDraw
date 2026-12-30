@@ -6,7 +6,7 @@
 void DemonEffect::prepare (double sampleRate)
 {
     sr = (sampleRate > 0.0) ? sampleRate : 44100.0;
-    const int cap = std::max (256, static_cast<int> (sr * 0.12));
+    const int cap = std::max (512, static_cast<int> (sr * 0.12));
     bufL.assign (static_cast<size_t> (cap), 0.0f);
     bufR.assign (static_cast<size_t> (cap), 0.0f);
     writePos = 0;
@@ -16,6 +16,7 @@ void DemonEffect::prepare (double sampleRate)
     lastSign = 1.0f;
     modPhase = 0.0;
     lowStateL = lowStateR = 0.0f;
+    formantStateL = formantStateR = 0.0f;
 }
 
 void DemonEffect::setParameters (int divIdx, double formantSt, double growlPct,
@@ -31,21 +32,27 @@ void DemonEffect::setParameters (int divIdx, double formantSt, double growlPct,
 
 void DemonEffect::processSample (float& left, float& right, bool active)
 {
-    if (! active || bypassed || bufL.empty())
+    if (bufL.empty())
         return;
 
     const int cap = static_cast<int> (bufL.size());
-    bufL[static_cast<size_t> (writePos)] = left;
-    bufR[static_cast<size_t> (writePos)] = right;
+    const float inL = std::isfinite (left)  ? left  : 0.0f;
+    const float inR = std::isfinite (right) ? right : 0.0f;
+
+    bufL[static_cast<size_t> (writePos)] = inL;
+    bufR[static_cast<size_t> (writePos)] = inR;
 
     const double ratio = std::pow (2.0, static_cast<double> (formantSemis) / 12.0);
-    const double rate  = (1.0 - ratio) / (static_cast<double> (cap) * 0.25);
+    const double grainPeriodSec = 0.045;
+    const double grainSamples = std::max (64.0, sr * grainPeriodSec);
+    const double rate = (1.0 - ratio) / grainSamples;
     const double twoPi = 6.283185307179586;
 
     auto readTap = [&] (double phase, const std::vector<float>& buf) -> float
     {
-        const double delay = phase * static_cast<double> (cap - 4);
-        const int i0 = (writePos - static_cast<int> (delay) + cap * 2) % cap;
+        const double maxDelay = static_cast<double> (std::max (8, cap / 2 - 4));
+        const double delay = std::clamp (phase * maxDelay, 1.0, maxDelay);
+        const int i0 = (writePos - static_cast<int> (delay) + cap * 4) % cap;
         const int i1 = (i0 + 1) % cap;
         const float frac = static_cast<float> (delay - std::floor (delay));
         return buf[static_cast<size_t> (i0)] * (1.0f - frac) + buf[static_cast<size_t> (i1)] * frac;
@@ -53,33 +60,40 @@ void DemonEffect::processSample (float& left, float& right, bool active)
 
     const float wA = static_cast<float> (0.5 - 0.5 * std::cos (twoPi * phaseA));
     const float wB = static_cast<float> (0.5 - 0.5 * std::cos (twoPi * phaseB));
+    const float wSum = std::max (1e-4f, wA + wB);
 
-    float pL = readTap (phaseA, bufL) * wA + readTap (phaseB, bufL) * wB;
-    float pR = readTap (phaseA, bufR) * wA + readTap (phaseB, bufR) * wB;
+    float pL = (readTap (phaseA, bufL) * wA + readTap (phaseB, bufL) * wB) / wSum;
+    float pR = (readTap (phaseA, bufR) * wA + readTap (phaseB, bufR) * wB) / wSum;
 
-    lowStateL += 0.12f * (left - lowStateL);
-    lowStateR += 0.12f * (right - lowStateR);
+    // Formant tilt filter mượt để giảm rít khi kéo Formant
+    const float formantCoeff = std::clamp (0.18f + (formantSemis + 12.0f) * 0.025f, 0.08f, 0.78f);
+    formantStateL += formantCoeff * (pL - formantStateL);
+    formantStateR += formantCoeff * (pR - formantStateR);
+    pL = formantStateL;
+    pR = formantStateR;
 
-    const float drive = 1.0f + growl * 5.0f;
-    pL = std::tanh ((pL + lowStateL * growl) * drive) / std::tanh (drive);
-    pR = std::tanh ((pR + lowStateR * growl) * drive) / std::tanh (drive);
+    lowStateL += 0.08f * (inL - lowStateL);
+    lowStateR += 0.08f * (inR - lowStateR);
 
-    const float mono = 0.5f * (left + right);
+    const float drive = 1.0f + growl * 3.5f;
+    const float norm = std::max (1e-4f, std::tanh (drive));
+    pL = std::tanh ((pL + lowStateL * growl * 0.5f) * drive) / norm;
+    pR = std::tanh ((pR + lowStateR * growl * 0.5f) * drive) / norm;
+
+    const float mono = 0.5f * (inL + inR);
     const float sign = mono >= 0.0f ? 1.0f : -1.0f;
     if (sign > 0.0f && lastSign <= 0.0f)
         subState = -subState;
     lastSign = sign;
 
     const double ringHz = (divIndex == 0) ? 18.0
-                        : (divIndex == 1) ? 30.0
-                        : (divIndex == 2) ? 45.0
-                        : (divIndex == 3) ? 65.0 : 36.0;
+                        : (divIndex == 1) ? 28.0
+                        : (divIndex == 2) ? 42.0
+                        : (divIndex == 3) ? 60.0 : 34.0;
     modPhase += ringHz / sr;
     if (modPhase >= 1.0) modPhase -= 1.0;
-    const float ring = 0.80f + 0.20f * static_cast<float> (std::sin (twoPi * modPhase));
-
-    left  = (pL + subState * sub * 0.45f) * ring * levelGain;
-    right = (pR + subState * sub * 0.45f) * ring * levelGain;
+    const float ringDepth = 0.12f * growl;
+    const float ring = (1.0f - ringDepth) + ringDepth * static_cast<float> (std::sin (twoPi * modPhase));
 
     phaseA += rate;
     phaseB += rate;
@@ -88,4 +102,11 @@ void DemonEffect::processSample (float& left, float& right, bool active)
     while (phaseB >= 1.0) phaseB -= 1.0;
     while (phaseB <  0.0) phaseB += 1.0;
     writePos = (writePos + 1) % cap;
+
+    if (! active || bypassed)
+        return;
+
+    const float subSig = subState * sub * 0.30f;
+    left  = std::clamp ((pL + subSig) * ring * levelGain, -2.0f, 2.0f);
+    right = std::clamp ((pR + subSig) * ring * levelGain, -2.0f, 2.0f);
 }

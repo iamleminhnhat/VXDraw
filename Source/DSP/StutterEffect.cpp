@@ -1,3 +1,4 @@
+// StutterEffect.cpp
 #include "StutterEffect.h"
 #include <algorithm>
 #include <cmath>
@@ -20,15 +21,16 @@ void StutterEffect::setParameters (int divIdx, double rateV, double gatePct,
     rateVal   = static_cast<float> (rateV);
     gate      = std::clamp (static_cast<float> (gatePct) * 0.01f, 0.05f, 1.0f);
     jitter    = std::clamp (static_cast<float> (jitterPct) * 0.01f, 0.0f, 1.0f);
-    levelGain = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) * 0.05f);
+    const double db = std::clamp (levelDb, -24.0, 12.0);
+    levelGain = static_cast<float> (std::pow (10.0, db * 0.05));
     bypassed  = isBypassed;
 }
 
 void StutterEffect::pushSample (float left, float right)
 {
     if (bufL.empty()) return;
-    bufL[static_cast<size_t> (writePos)] = left;
-    bufR[static_cast<size_t> (writePos)] = right;
+    bufL[static_cast<size_t> (writePos)] = std::isfinite (left)  ? left  : 0.0f;
+    bufR[static_cast<size_t> (writePos)] = std::isfinite (right) ? right : 0.0f;
     writePos = (writePos + 1) % size;
 }
 
@@ -40,12 +42,13 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
         return;
     }
 
-    const double safeBpm = bpm > 1.0 ? bpm : 120.0;
+    const double safeBpm = (bpm > 1.0 && std::isfinite (bpm)) ? bpm : 120.0;
+    const double rateNorm = std::clamp (static_cast<double> (rateVal), 0.0, 1.0);
     const double beatsPerSlice = (divIndex == 0) ? 0.25
                              : (divIndex == 1) ? 0.125
                              : (divIndex == 2) ? 0.0625
                              : (divIndex == 3) ? 0.03125
-                             : std::clamp (0.25 - rateVal * 0.03, 0.02, 0.5);
+                             : std::clamp (0.5 * (1.0 - rateNorm * 0.92), 0.02, 0.5);
 
     const int baseLen = std::clamp (static_cast<int> ((60.0 / safeBpm) * beatsPerSlice * sr), 64, size - 1);
 
@@ -60,7 +63,7 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
     }
 
     const int idx = (startPos + offset) % size;
-    const int gateEnd = static_cast<int> (activeLen * gate);
+    const int gateEnd = std::clamp (static_cast<int> (activeLen * gate), 1, activeLen);
     float env = (offset < gateEnd) ? 1.0f : 0.0f;
 
     const int fade = std::min (32, activeLen / 4);
@@ -70,7 +73,7 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
         if (gateEnd - offset < fade) env *= std::max (0.0f, static_cast<float> (gateEnd - offset) / static_cast<float> (fade));
     }
 
-    left  = bufL[static_cast<size_t> (idx)] * env * levelGain;
-    right = bufR[static_cast<size_t> (idx)] * env * levelGain;
+    left  = std::clamp (bufL[static_cast<size_t> (idx)] * env * levelGain, -2.0f, 2.0f);
+    right = std::clamp (bufR[static_cast<size_t> (idx)] * env * levelGain, -2.0f, 2.0f);
     offset = (offset + 1) % activeLen;
 }
