@@ -45,10 +45,12 @@ struct EffectProfile
 {
     EffectType type = EffectType::Phone;
     juce::String title;
-    std::array<juce::String, 5> divLabels { "1/4", "1/8", "1/16", "1/32", "BUILD" };
-    juce::String divParamId;
+    std::array<juce::String, 3> modeLabels { "SMOOTH", "BRIGHT", "DARK" };
+    juce::String modeParamId;
     juce::String wetSoloParamId;
     juce::String bypassParamId;
+    juce::String minRangeLabel { "1/16" };
+    juce::String maxRangeLabel { "4 BARS" };
     EffectKnobSpec primaryKnob;
     std::array<EffectKnobSpec, 3> bottomKnobs;
     std::vector<std::pair<juce::String, std::vector<std::pair<juce::String, float>>>> presets;
@@ -78,7 +80,7 @@ private:
 
     juce::AudioProcessorValueTreeState* apvts = nullptr;
     bool primary = false;
-    juce::Colour accentColour { 0xffff5a36 };
+    juce::Colour accentColour { 0xff5eb3ff };
     EffectKnobSpec spec;
     double currentValue = 0.0;
     float dragStartY = 0.0f;
@@ -116,7 +118,7 @@ public:
 
     struct EffectStateSnapshot
     {
-        int divIndex = 1;
+        int divIndex = 0;
         double primaryValue = 0.0;
         std::array<double, 3> bottomValues { 0.0, 0.0, 0.0 };
         bool wetSolo = false;
@@ -156,7 +158,7 @@ private:
     void applyAccentToControls();
 
     void updateTopTabStyles();
-    void updateDivButtonStyles();
+    void updateModeButtonStyles();
     void updateWetSoloSwitchStyle (bool enabled);
     void stylePillButton (juce::Button& btn, bool active, bool useAccent);
     void syncFromState();
@@ -170,10 +172,14 @@ private:
     std::array<EffectProfile, 7> profiles;
     std::array<EffectStateSnapshot, 7> effectStates;
 
-    EffectType activeEffect = EffectType::Throw;
+    EffectType activeEffect = EffectType::Reverse;
     TopTab currentTab = TopTab::Edit;
-    int selectedDivIndex = 1;
-    juce::Colour accentColour { 0xffff5a36 };
+    int selectedModeIndex = 0;
+    juce::Colour accentColour { 0xff5eb3ff };
+
+    juce::Rectangle<int> topBarBounds;
+    juce::Rectangle<int> heroCardBounds;
+    std::array<juce::Rectangle<int>, 3> bottomCardBounds;
 
     juce::TextButton presetsTabBtn { "PRESETS" };
     juce::TextButton editTabBtn    { "EDIT" };
@@ -181,7 +187,7 @@ private:
 
     WetSoloSwitchComponent wetSoloSwitch;
 
-    std::array<juce::TextButton, 5> divButtons;
+    std::array<juce::TextButton, 3> modeButtons;
     ArcKnobComponent primaryKnob;
     juce::TextButton minusBtn { "-" };
     juce::TextButton plusBtn  { "+" };
