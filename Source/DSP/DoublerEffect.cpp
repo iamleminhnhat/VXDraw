@@ -19,7 +19,8 @@ void DoublerEffect::setParameters (int divIdx, double widthPct, double detuneCt,
     width       = std::clamp (static_cast<float> (widthPct) * 0.01f, 0.0f, 1.5f);
     detuneCents = std::clamp (static_cast<float> (detuneCt), 0.0f, 50.0f);
     delayMs     = std::clamp (static_cast<float> (delayM), 2.0f, 140.0f);
-    levelGain   = std::pow (10.0f, std::clamp (static_cast<float> (levelDb), -24.0f, 12.0f) / 20.0f);
+    const double db = std::clamp (levelDb, -24.0, 12.0);
+    levelGain   = static_cast<float> (std::pow (10.0, db * 0.05));
     bypassed    = isBypassed;
 }
 
@@ -32,18 +33,26 @@ void DoublerEffect::processSample (float& left, float& right, bool active)
     bufR[writePos] = inR;
 
     const double twoPi = 6.283185307179586;
-    const double divScale = (divIndex == 0) ? 0.75
-                          : (divIndex == 1) ? 1.0
-                          : (divIndex == 2) ? 1.25
-                          : (divIndex == 3) ? 1.5 : 1.1;
-    const double modHz = (0.35 + (detuneCents / 50.0) * 2.2) * divScale;
+
+    // 0..3: 1/4, 1/8, 1/16, 1/32 ảnh hưởng nhịp LFO & độ lệch tap rõ rệt hơn; 4: BUILD quét rộng
+    const double divScale = (divIndex == 0) ? 0.50
+                          : (divIndex == 1) ? 1.00
+                          : (divIndex == 2) ? 1.75
+                          : (divIndex == 3) ? 2.75 : 2.25;
+    const double divDelayOffsetMs = (divIndex == 0) ? 18.0
+                                  : (divIndex == 1) ? 8.0
+                                  : (divIndex == 2) ? 2.0
+                                  : (divIndex == 3) ? -4.0 : 12.0;
+
+    const double modHz = std::clamp ((0.35 + (detuneCents / 50.0) * 2.2) * divScale, 0.15, 9.0);
     lfoPhase += modHz / sr;
     if (lfoPhase >= 1.0) lfoPhase -= 1.0;
 
     const float mod = static_cast<float> (std::sin (twoPi * lfoPhase));
     const double maxSamples = static_cast<double> (bufL.size() - 4);
-    const double baseDelay = std::clamp (delayMs * 0.001 * sr, 1.0, maxSamples);
-    const double depth = (detuneCents / 50.0) * 0.003 * sr;
+    const double effectiveDelayMs = std::clamp (static_cast<double> (delayMs) + divDelayOffsetMs, 2.0, 140.0);
+    const double baseDelay = std::clamp (effectiveDelayMs * 0.001 * sr, 1.0, maxSamples);
+    const double depth = (detuneCents / 50.0) * 0.0035 * sr;
 
     auto readFrac = [&] (const std::array<float, 8192>& buf, double d) -> float
     {

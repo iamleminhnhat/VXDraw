@@ -274,7 +274,6 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
 
     addAndMakeVisible (wetSoloBtn);
     wetSoloBtn.setClickingTogglesState (true);
-    wetSoloBtn.setTooltip ("Wet-only monitoring mode (distinct from Bypass)");
     wetSoloBtn.onClick = [this]
     {
         const bool enabled = wetSoloBtn.getToggleState();
@@ -286,8 +285,7 @@ EffectInspectorPanel::EffectInspectorPanel (VXDrawAudioProcessor& proc,
             if (auto* param = apvts->getParameter (profile.wetSoloParamId))
                 param->setValueNotifyingHost (enabled ? 1.0f : 0.0f);
 
-        wetSoloBtn.setColour (juce::TextButton::buttonColourId, enabled ? kWetTint : kBtnSurface);
-        wetSoloBtn.setColour (juce::TextButton::textColourOffId, enabled ? kWetText : kTextMain);
+        updateWetSoloButtonStyle (enabled);
         notifyEffectChanged();
     };
 
@@ -543,7 +541,16 @@ void EffectInspectorPanel::setActiveEffect (EffectType effect)
     const auto& profile = profiles[static_cast<size_t> (activeEffect)];
 
     for (int i = 0; i < 5; ++i)
-        divButtons[static_cast<size_t> (i)].setButtonText (profile.divLabels[static_cast<size_t> (i)]);
+    {
+        auto& btn = divButtons[static_cast<size_t> (i)];
+        btn.setButtonText (profile.divLabels[static_cast<size_t> (i)]);
+        if (activeEffect == EffectType::Demon)
+            btn.setTooltip (i == 4 ? "DEMON BUILD: Formant/ring sweep" : "DEMON DIV: Ring/modulation rate");
+        else if (activeEffect == EffectType::Doubler)
+            btn.setTooltip (i == 4 ? "DOUBLER BUILD: Stereo sweep" : "DOUBLER DIV: LFO & tap delay rate");
+        else
+            btn.setTooltip (i == 4 ? "BUILD: Progressive rhythmic ramp" : "Rhythmic division");
+    }
 
     presetList.updateContent();
     syncFromState();
@@ -586,6 +593,16 @@ void EffectInspectorPanel::updateDivButtonStyles()
         stylePillButton (divButtons[static_cast<size_t> (i)], i == selectedDivIndex, true);
 }
 
+void EffectInspectorPanel::updateWetSoloButtonStyle (bool enabled)
+{
+    wetSoloBtn.setButtonText (enabled ? "WET SOLO: ON" : "WET SOLO");
+    wetSoloBtn.setColour (juce::TextButton::buttonColourId, enabled ? kWetTint : kBtnSurface);
+    wetSoloBtn.setColour (juce::TextButton::textColourOffId, enabled ? kWetText : kTextMain);
+    wetSoloBtn.setTooltip (enabled
+        ? "Wet Solo ON: monitoring wet signal only (independent of Mix & Bypass)"
+        : "Wet Solo OFF: click to toggle wet-only monitoring (independent of Mix & Bypass)");
+}
+
 void EffectInspectorPanel::stylePillButton (juce::Button& btn, bool active, bool accentGold)
 {
     btn.setColour (juce::TextButton::buttonColourId, active && accentGold ? kGoldTint : kBtnSurface);
@@ -600,6 +617,7 @@ void EffectInspectorPanel::syncFromState()
 
     const auto procSnap = processor.getEffectInspectorState (activeEffect);
     state.bypassed = procSnap.bypassed;
+    state.divIndex = juce::jlimit (0, 4, procSnap.divIndex);
 
     bool solo = processor.getWetSolo();
     if (apvts != nullptr)
@@ -607,10 +625,9 @@ void EffectInspectorPanel::syncFromState()
             solo = param->getValue() >= 0.5f;
     state.wetSolo = solo;
     wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
-    wetSoloBtn.setColour (juce::TextButton::buttonColourId, solo ? kWetTint : kBtnSurface);
-    wetSoloBtn.setColour (juce::TextButton::textColourOffId, solo ? kWetText : kTextMain);
+    updateWetSoloButtonStyle (solo);
 
-    selectedDivIndex = juce::jlimit (0, 4, state.divIndex);
+    selectedDivIndex = state.divIndex;
     if (apvts != nullptr)
         if (auto* param = apvts->getParameter (profile.divParamId))
             selectedDivIndex = juce::jlimit (0, 4, static_cast<int> (std::round (param->getValue() * 4.0f)));
@@ -706,6 +723,15 @@ void EffectInspectorPanel::timerCallback()
 {
     if (apvts != nullptr)
         syncFromState();
+    else
+    {
+        const bool solo = processor.getWetSolo();
+        if (wetSoloBtn.getToggleState() != solo)
+        {
+            wetSoloBtn.setToggleState (solo, juce::dontSendNotification);
+            updateWetSoloButtonStyle (solo);
+        }
+    }
 }
 
 void EffectInspectorPanel::paint (juce::Graphics& g)
@@ -721,10 +747,10 @@ void EffectInspectorPanel::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (18.0f).withStyle ("Bold")));
         g.drawText (profile.title, 20, 74, 150, 32, juce::Justification::centredLeft);
 
-        g.setColour (bypassed ? juce::Colour (0xffff7b88) : juce::Colour (0xff4ade80));
+        g.setColour (bypassed ? juce::Colour (0xffff3b30) : juce::Colour (0xff4ade80));
         g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
-        g.drawText (bypassed ? "BYPASSED (TILE DOT)" : "ACTIVE",
-                    20, 102, 160, 16, juce::Justification::centredLeft);
+        g.drawText (bypassed ? "BYPASSED (RED DOT)" : "ACTIVE",
+                    20, 102, 180, 16, juce::Justification::centredLeft);
     }
 
     if (! isEnabled())
@@ -767,7 +793,7 @@ void EffectInspectorPanel::resized()
     }
 
     auto headerRow = area.removeFromTop (36);
-    wetSoloBtn.setBounds (headerRow.removeFromRight (118));
+    wetSoloBtn.setBounds (headerRow.removeFromRight (134));
 
     area.removeFromTop (12);
 

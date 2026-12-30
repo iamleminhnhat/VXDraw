@@ -13,8 +13,9 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
         vxdraw::EffectInspectorPanel::EffectStateSnapshot def {};
         def.divIndex = 1;
         def.bottomValues[2] = 0.0;
-        def.bypassed = false;
+        def.bypassed = false; // Default bypass = false (effect bật 100%, không bypass)
         loadSnapshotIntoAtomics (i, def);
+        defaultEffectMixes[i].store (1.0f, std::memory_order_release); // Fresh instance Mix = 100%
     }
 }
 
@@ -33,6 +34,54 @@ vxdraw::EffectType VXDrawAudioProcessor::toInspectorType (EffectType type) noexc
         case EffectType::Doubler: return vxdraw::EffectType::Doubler;
         default:                  return vxdraw::EffectType::Phone;
     }
+}
+
+int VXDrawAudioProcessor::effectTypeToIndex (EffectType type) noexcept
+{
+    switch (type)
+    {
+        case EffectType::Phone:   return 0;
+        case EffectType::Stutter: return 1;
+        case EffectType::Reverse: return 2;
+        case EffectType::Throw:   return 3;
+        case EffectType::Tape:    return 4;
+        case EffectType::Demon:   return 5;
+        case EffectType::Doubler: return 6;
+        default:                  return -1;
+    }
+}
+
+void VXDrawAudioProcessor::setDefaultEffectMix (EffectType type, float mix) noexcept
+{
+    const int idx = effectTypeToIndex (type);
+    if (idx < 0)
+        return;
+
+    const float clamped = std::clamp (std::isfinite (mix) ? mix : 1.0f, 0.0f, 1.0f);
+    defaultEffectMixes[static_cast<size_t> (idx)].store (clamped, std::memory_order_release);
+}
+
+float VXDrawAudioProcessor::getDefaultEffectMix (EffectType type) const noexcept
+{
+    const int idx = effectTypeToIndex (type);
+    if (idx < 0)
+        return 1.0f;
+
+    return defaultEffectMixes[static_cast<size_t> (idx)].load (std::memory_order_acquire);
+}
+
+void VXDrawAudioProcessor::resetEffectsState()
+{
+    const double sr = currentSampleRate > 0.0 ? currentSampleRate : 44100.0;
+    const int bs    = currentBlockSize > 0 ? currentBlockSize : 512;
+
+    phoneEffect.prepare (sr, bs);
+    stutterEffect.prepare (sr);
+    reverseEffect.prepare (sr);
+    throwEffect.prepare (sr);
+    tapeEffect.prepare (sr);
+    demonEffect.prepare (sr);
+    doublerEffect.prepare (sr);
 }
 
 void VXDrawAudioProcessor::loadSnapshotIntoAtomics (
@@ -82,13 +131,7 @@ void VXDrawAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     currentBlockSize  = samplesPerBlock > 0 ? samplesPerBlock : 512;
 
     vocalBuffer.prepare (currentSampleRate);
-    phoneEffect.prepare (currentSampleRate, currentBlockSize);
-    stutterEffect.prepare (currentSampleRate);
-    reverseEffect.prepare (currentSampleRate);
-    throwEffect.prepare (currentSampleRate);
-    tapeEffect.prepare (currentSampleRate);
-    demonEffect.prepare (currentSampleRate);
-    doublerEffect.prepare (currentSampleRate);
+    resetEffectsState();
 }
 
 void VXDrawAudioProcessor::releaseResources() {}
@@ -258,7 +301,8 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             demonEffect.processSample   (fxL, fxR, runDemon);
             doublerEffect.processSample (fxL, fxR, runDoubler);
 
-            const float mix = std::clamp (ev.wetMix, 0.0f, 1.0f);
+            const float fallbackMix = getDefaultEffectMix (ev.type);
+            const float mix = std::clamp (ev.wetMix > 0.0f ? ev.wetMix : fallbackMix, 0.0f, 1.0f);
             if (! activeEffectBypassed && mix > 0.0f)
             {
                 if (soloWet)
@@ -317,6 +361,7 @@ void VXDrawAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         node.setProperty ("bottom1", s.bottomValues[1], nullptr);
         node.setProperty ("bottom2", s.bottomValues[2], nullptr);
         node.setProperty ("bypassed", s.bypassed, nullptr);
+        node.setProperty ("defaultMix", defaultEffectMixes[i].load (std::memory_order_acquire), nullptr);
         inspectorTree.addChild (node, -1, nullptr);
     }
     state.addChild (inspectorTree, -1, nullptr);
@@ -382,6 +427,11 @@ void VXDrawAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 snap.bottomValues[2] = static_cast<double> (node.getProperty ("bottom2", 0.0));
                 snap.bypassed = static_cast<bool> (node.getProperty ("bypassed", false));
                 loadSnapshotIntoAtomics (static_cast<size_t> (idx), snap);
+
+                const float savedMix = static_cast<float> (node.getProperty ("defaultMix", 1.0));
+                defaultEffectMixes[static_cast<size_t> (idx)].store (
+                    std::clamp (std::isfinite (savedMix) ? savedMix : 1.0f, 0.0f, 1.0f),
+                    std::memory_order_release);
             }
         }
 

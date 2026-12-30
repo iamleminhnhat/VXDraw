@@ -18,7 +18,7 @@ void StutterEffect::setParameters (int divIdx, double rateV, double gatePct,
                                    double jitterPct, double levelDb, bool isBypassed) noexcept
 {
     divIndex  = std::clamp (divIdx, 0, 4);
-    rateVal   = static_cast<float> (rateV);
+    rateVal   = std::isfinite (rateV) ? static_cast<float> (std::clamp (rateV, 0.0, 5.0)) : 1.0f;
     gate      = std::clamp (static_cast<float> (gatePct) * 0.01f, 0.05f, 1.0f);
     jitter    = std::clamp (static_cast<float> (jitterPct) * 0.01f, 0.0f, 1.0f);
     const double db = std::clamp (levelDb, -24.0, 12.0);
@@ -39,16 +39,23 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
     if (! active || bypassed || bufL.empty())
     {
         wasActive = false;
+        offset = 0;
         return;
     }
 
     const double safeBpm = (bpm > 1.0 && std::isfinite (bpm)) ? bpm : 120.0;
-    const double rateNorm = std::clamp (static_cast<double> (rateVal), 0.0, 1.0);
-    const double beatsPerSlice = (divIndex == 0) ? 0.25
-                             : (divIndex == 1) ? 0.125
-                             : (divIndex == 2) ? 0.0625
-                             : (divIndex == 3) ? 0.03125
-                             : std::clamp (0.5 * (1.0 - rateNorm * 0.92), 0.02, 0.5);
+
+    // Chuẩn hóa rateVal: hỗ trợ cả thang [0..5] từ Inspector lẫn [0..1]
+    const double rateNorm = (rateVal > 1.0f)
+        ? std::clamp (static_cast<double> (rateVal) / 5.0, 0.0, 1.0)
+        : std::clamp (static_cast<double> (rateVal), 0.0, 1.0);
+
+    // 0: 1/4 (1.0 beat), 1: 1/8 (0.5), 2: 1/16 (0.25), 3: 1/32 (0.125), 4: BUILD (thu nhỏ dần theo Rate)
+    const double beatsPerSlice = (divIndex == 0) ? 1.0
+                             : (divIndex == 1) ? 0.5
+                             : (divIndex == 2) ? 0.25
+                             : (divIndex == 3) ? 0.125
+                             : std::clamp (1.0 * (1.0 - rateNorm * 0.875), 0.125, 1.0);
 
     const int baseLen = std::clamp (static_cast<int> ((60.0 / safeBpm) * beatsPerSlice * sr), 64, size - 1);
 
@@ -56,7 +63,8 @@ void StutterEffect::processSample (float& left, float& right, bool active, doubl
     {
         rng = rng * 1664525u + 1013904223u;
         const float rnd = (static_cast<float> (rng & 0xffffu) / 32768.0f) - 1.0f;
-        activeLen = std::clamp (static_cast<int> (baseLen * (1.0 + rnd * jitter * 0.35)), 64, size - 1);
+        const double jitterScale = (divIndex == 4) ? 0.12 : 0.35;
+        activeLen = std::clamp (static_cast<int> (baseLen * (1.0 + rnd * jitter * jitterScale)), 64, size - 1);
         startPos  = (writePos - activeLen + size) % size;
         offset    = 0;
         wasActive = true;

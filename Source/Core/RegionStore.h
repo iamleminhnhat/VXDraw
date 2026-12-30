@@ -54,6 +54,7 @@ public:
     static constexpr float kMinDurationBeats = 0.25f;
 
     void clear();
+    void resetMixesToDefault (float mix = 1.0f);
     int add (float startBeat, float endBeat, EffectType type, float maxBeats);
     void removeAt (float beat);
     bool updateBounds (int index, float newStartBeat, float newEndBeat, float maxBeats);
@@ -81,6 +82,7 @@ public:
 
 private:
     static int toMixSlot (EffectType type);
+    static float sanitizeMix (float mix) noexcept;
     static float shapeCurve (float t, CurveShape shape, float amount);
     static float computeEnvelope (const EffectRegion& r, float beat);
 

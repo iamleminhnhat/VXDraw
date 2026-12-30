@@ -6,6 +6,7 @@
 namespace
 {
 constexpr int kInspectorWidth = 310;
+const juce::Colour kBypassRed { 0xFFFF3B30 };
 } // namespace
 
 vxdraw::EffectType VXDrawAudioProcessorEditor::toInspectorEffect (EffectType type) noexcept
@@ -69,8 +70,9 @@ VXDrawAudioProcessorEditor::VXDrawAudioProcessorEditor (VXDrawAudioProcessor& p)
     auto& store = audioProcessor.getRegionStore();
     for (auto& card : effectCards)
     {
-        store.setEffectMix (card.type, 0.0f);
-        card.mix = 0.0f;
+        const float defMix = audioProcessor.getDefaultEffectMix (card.type);
+        store.setEffectMix (card.type, defMix);
+        card.mix = defMix;
     }
 
     const float initialTotal = audioProcessor.getActiveLoopBeats();
@@ -313,7 +315,11 @@ void VXDrawAudioProcessorEditor::timerCallback()
     const bool hasVocal = audioProcessor.getVocalBuffer().hasAudio();
     auto& store = audioProcessor.getRegionStore();
     for (auto& card : effectCards)
-        card.mix = hasVocal ? store.getEffectMix (card.type) : 0.0f;
+    {
+        const float defMix = audioProcessor.getDefaultEffectMix (card.type);
+        const float storeMix = store.getEffectMix (card.type);
+        card.mix = hasVocal ? (storeMix > 0.0f ? storeMix : defMix) : defMix;
+    }
 
     canvas.repaint();
 }
@@ -430,22 +436,23 @@ void VXDrawAudioProcessorEditor::paint (juce::Graphics& g)
 
         const auto dotFloat = card.bypassDotBounds.toFloat();
         const juce::Colour dotColour = ! hasVocal ? juce::Colour (0xFF4B5563)
-                                     : (bypassed ? juce::Colour (0xFFFF5252) : juce::Colour (0xFF4ADE80));
-        g.setColour (dotColour.withAlpha (0.25f));
+                                     : (bypassed ? kBypassRed : card.accent);
+        g.setColour (dotColour.withAlpha (0.28f));
         g.fillEllipse (dotFloat.expanded (2.5f));
         g.setColour (dotColour);
         g.fillEllipse (dotFloat);
 
-        g.setColour (bypassed ? juce::Colour (0xFFFF7B88) : juce::Colour (0xFF8C929A));
+        g.setColour (bypassed ? kBypassRed : juce::Colour (0xFF8C929A));
         g.setFont (juce::FontOptions (9.0f));
         const juce::String statusText = ! hasVocal ? "DISABLED"
                                      : (bypassed ? "BYPASSED"
                                      : (count == 0 ? "ON" : (juce::String (count) + (count == 1 ? " AREA" : " AREAS"))));
         g.drawText (statusText, card.bounds.getX() + 10, card.bounds.getY() + 25, 86, 14, juce::Justification::centredLeft);
 
-        drawMiniArcDial (g, card.mixKnobBounds.toFloat(), hasVocal ? card.mix : 0.0f,
+        const float displayMix = hasVocal ? card.mix : audioProcessor.getDefaultEffectMix (card.type);
+        drawMiniArcDial (g, card.mixKnobBounds.toFloat(), displayMix,
                          card.accent.withAlpha (hasVocal && ! bypassed ? 1.0f : 0.35f),
-                         juce::String (static_cast<int> (std::round ((hasVocal ? card.mix : 0.0f) * 100.0f))) + "%",
+                         juce::String (static_cast<int> (std::round (displayMix * 100.0f))) + "%",
                          "MIX");
     }
 }
@@ -563,6 +570,8 @@ void VXDrawAudioProcessorEditor::mouseDrag (const juce::MouseEvent& e)
             {
                 auto& card = effectCards[static_cast<size_t> (dragCardIndex)];
                 card.mix = juce::jlimit (0.0f, 1.0f, dragStartVal + dy);
+                audioProcessor.getDefaultEffectMix (card.type);
+                audioProcessor.setDefaultEffectMix (card.type, card.mix);
                 audioProcessor.getRegionStore().setEffectMix (card.type, card.mix);
                 audioProcessor.getRegionStore().applyMixToRegionsOfType (card.type, card.mix);
                 repaint();

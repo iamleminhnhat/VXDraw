@@ -8,11 +8,25 @@ int RegionStore::toMixSlot (EffectType type)
     return (idx >= 0 && idx < 8) ? idx : 0;
 }
 
+float RegionStore::sanitizeMix (float mix) noexcept
+{
+    if (! std::isfinite (mix))
+        return 1.0f;
+    return std::clamp (mix, 0.0f, 1.0f);
+}
+
 void RegionStore::clear()
 {
     const juce::SpinLock::ScopedLockType sl (lock);
     for (auto& r : regions)
         r = EffectRegion {};
+}
+
+void RegionStore::resetMixesToDefault (float mix)
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    const float val = sanitizeMix (mix);
+    cardMix.fill (val);
 }
 
 int RegionStore::add (float startBeat, float endBeat, EffectType type, float maxBeats)
@@ -35,7 +49,7 @@ int RegionStore::add (float startBeat, float endBeat, EffectType type, float max
     if (e <= s)
         return -1;
 
-    const float defaultMix = cardMix[static_cast<size_t> (toMixSlot (type))];
+    const float defaultMix = sanitizeMix (cardMix[static_cast<size_t> (toMixSlot (type))]);
 
     for (int i = 0; i < kMaxRegions; ++i)
     {
@@ -123,10 +137,10 @@ bool RegionStore::setEnvelope (int index,
 
     const float span = std::max (0.0f, r.endBeat - r.startBeat);
     r.curveShape   = shape;
-    r.curveAmount  = std::clamp (curveAmount, -1.0f, 1.0f);
+    r.curveAmount  = std::clamp (std::isfinite (curveAmount) ? curveAmount : 0.5f, -1.0f, 1.0f);
     r.fadeInBeats  = std::clamp (fadeInBeats, 0.0f, span * 0.5f);
     r.fadeOutBeats = std::clamp (fadeOutBeats, 0.0f, span * 0.5f);
-    r.wetMix       = std::clamp (wetMix, 0.0f, 1.0f);
+    r.wetMix       = sanitizeMix (wetMix);
     r.layerWithDry = layerWithDry;
     return true;
 }
@@ -170,7 +184,7 @@ bool RegionStore::copyStyle (int sourceIndex, int targetIndex)
 void RegionStore::setEffectMix (EffectType type, float mix)
 {
     const juce::SpinLock::ScopedLockType sl (lock);
-    cardMix[static_cast<size_t> (toMixSlot (type))] = std::clamp (mix, 0.0f, 1.0f);
+    cardMix[static_cast<size_t> (toMixSlot (type))] = sanitizeMix (mix);
 }
 
 float RegionStore::getEffectMix (EffectType type) const
@@ -182,7 +196,7 @@ float RegionStore::getEffectMix (EffectType type) const
 void RegionStore::applyMixToRegionsOfType (EffectType type, float mix)
 {
     const juce::SpinLock::ScopedLockType sl (lock);
-    const float clamped = std::clamp (mix, 0.0f, 1.0f);
+    const float clamped = sanitizeMix (mix);
     cardMix[static_cast<size_t> (toMixSlot (type))] = clamped;
 
     for (auto& r : regions)
@@ -262,13 +276,14 @@ RegionEval RegionStore::evaluateAt (float beat) const
 
     const auto& r = regions[static_cast<size_t> (idx)];
     const float env = computeEnvelope (r, beat);
-    const float cardScale = cardMix[static_cast<size_t> (toMixSlot (r.type))];
+    const float cardScale = sanitizeMix (cardMix[static_cast<size_t> (toMixSlot (r.type))]);
+    const float regMix = sanitizeMix (r.wetMix);
 
     RegionEval out;
     out.regionIndex  = idx;
     out.type         = r.type;
     out.envelope     = env;
-    out.wetMix       = std::clamp (env * r.wetMix * cardScale, 0.0f, 1.0f);
+    out.wetMix       = std::clamp (env * regMix * cardScale, 0.0f, 1.0f);
     out.layerWithDry = r.layerWithDry;
     return out;
 }

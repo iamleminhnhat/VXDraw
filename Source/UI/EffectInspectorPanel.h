@@ -128,6 +128,7 @@ private:
 
     void updateTopTabStyles();
     void updateDivButtonStyles();
+    void updateWetSoloButtonStyle (bool enabled);
     void stylePillButton (juce::Button& btn, bool active, bool accentGold);
     void syncFromState();
     void applyPreset (int index);

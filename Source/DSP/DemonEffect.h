@@ -23,6 +23,8 @@ private:
     int writePos = 0;
     double phaseA = 0.0, phaseB = 0.5;
     float subState = 1.0f, lastSign = 1.0f;
+    float subLpState = 0.0f;
+    float envFollower = 0.0f;
     double modPhase = 0.0;
     float lowStateL = 0.0f, lowStateR = 0.0f;
     float formantStateL = 0.0f, formantStateR = 0.0f;
