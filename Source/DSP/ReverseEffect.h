@@ -1,4 +1,3 @@
-// ReverseEffect.h
 #pragma once
 #include <vector>
 
@@ -12,11 +11,21 @@ public:
     void processSample (float& left, float& right, bool active);
 
 private:
+    float sampleHermite (const std::vector<float>& buf, double wrappedPos) const noexcept;
+    double computeSwellLengthSamples() const noexcept;
+
     double sr = 44100.0;
     std::vector<float> bufL, bufR;
-    int size = 1, writePos = 0, chunkLen = 1;
+    int size = 1;
+    int writePos = 0;
+
     int captureAnchorPos = 0;
-    double readPos = 0.0;
+    double readOffset = 0.0;
+    double swellLenSamples = 22050.0;
+    double swellProgress = 0.0; // 0.0 -> 1.0 (builds into the word)
+
+    float prevOutL = 0.0f;
+    float prevOutR = 0.0f;
     bool wasActive = false;
 
     int divIndex = 1;

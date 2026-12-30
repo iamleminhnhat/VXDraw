@@ -13,9 +13,9 @@ VXDrawAudioProcessor::VXDrawAudioProcessor()
         vxdraw::EffectInspectorPanel::EffectStateSnapshot def {};
         def.divIndex = 1;
         def.bottomValues[2] = 0.0;
-        def.bypassed = false; // Default bypass = false (effect bat 100%, khong bypass)
+        def.bypassed = false;
         loadSnapshotIntoAtomics (i, def);
-        defaultEffectMixes[i].store (1.0f, std::memory_order_release); // Fresh instance Mix = 100%
+        defaultEffectMixes[i].store (1.0f, std::memory_order_release);
     }
 }
 
@@ -328,6 +328,13 @@ void VXDrawAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 {
                     outL = fxL * mix;
                     outR = fxR * mix;
+                }
+                else if (ev.type == EffectType::Reverse)
+                {
+                    // Swell hút vào chữ: giữ dry nhẹ hơn để phần reverse dâng rõ trước khi vào từ
+                    const float dryGain = ev.layerWithDry ? 0.35f : (1.0f - mix * 0.75f);
+                    outL = dryL * dryGain + fxL * mix;
+                    outR = dryR * dryGain + fxR * mix;
                 }
                 else
                 {
