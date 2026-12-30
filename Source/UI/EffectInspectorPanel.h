@@ -86,6 +86,7 @@ private:
 };
 
 class WetSoloSwitchComponent : public juce::Component,
+                               public juce::SettableTooltipClient,
                                private juce::Timer
 {
 public:
